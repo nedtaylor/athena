@@ -228,7 +228,7 @@ contains
     do step = 1, steps
 
        ! Forward pass with current x
-       call this%forward(x_opt)
+       call this%forward(x_opt, input_requires_grad=.true.)
 
        ! Enable gradient tracking on the input layer output
        if(this%use_graph_input)then

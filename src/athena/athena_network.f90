@@ -885,30 +885,36 @@ module athena__network
      end function loss_eval
 
      !! Interface for forward pass
-     module subroutine forward_generic2d(this, input)
+     module subroutine forward_generic2d(this, input, input_requires_grad)
        !! Forward pass for generic 2D input
        class(network_type), intent(inout), target :: this
        !! Instance of the network
        class(*), dimension(:,:), intent(in) :: input
        !! Input data
+       logical, intent(in), optional :: input_requires_grad
+       !! Boolean whether the input requires gradient. Default is .false.
      end subroutine forward_generic2d
 
-     module function forward_eval(this, input) result(output)
+     module function forward_eval(this, input, input_requires_grad) result(output)
        !! Forward pass evaluation
        class(network_type), intent(inout), target :: this
        !! Instance of the network
        class(*), dimension(:,:), intent(in) :: input
        !! Input data
+       logical, intent(in), optional :: input_requires_grad
+       !! Boolean whether the input requires gradient. Default is .false.
        type(array_type), pointer :: output(:,:)
        !! Output data
      end function forward_eval
 
-     module function forward_eval_multi(this, input) result(output)
+     module function forward_eval_multi(this, input, input_requires_grad) result(output)
        !! Forward pass evaluation for multiple outputs
        class(network_type), intent(inout), target :: this
        !! Instance of the network
        class(*), dimension(:,:), intent(in) :: input
        !! Input data
+       logical, intent(in), optional :: input_requires_grad
+       !! Boolean whether the input requires gradient. Default is .false.
        type(array_ptr_type), pointer :: output(:)
        !! Output data
      end function forward_eval_multi

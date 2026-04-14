@@ -1644,7 +1644,7 @@ contains
 
 
 !###############################################################################
-  module subroutine forward_generic2d(this, input)
+  module subroutine forward_generic2d(this, input, input_requires_grad)
     !! Forward pass for array derived type input
     implicit none
 
@@ -1653,6 +1653,8 @@ contains
     !! Instance of network
     class(*), dimension(:,:), intent(in) :: input
     !! Input
+    logical, intent(in), optional :: input_requires_grad
+    !! Boolean whether the input requires gradient. Default is .false.
 
     ! Local variables
     integer :: l, i, j, vertex_idx, layer_id, parent_id
@@ -1662,6 +1664,11 @@ contains
     type(array_type), pointer :: input_ptr(:,:) => null()
     type(array_ptr_type), dimension(:), allocatable :: input_list
     logical :: use_precomp
+    logical :: input_requires_grad_
+
+   
+    input_requires_grad_ = .false.
+    if(present(input_requires_grad)) input_requires_grad_ = input_requires_grad
 
     ! Layer outputs keep their expression history alive between calls. That
     ! history has been consumed by the previous backward pass (or is about to
@@ -1713,13 +1720,13 @@ contains
           class is(input_layer_type)
              select type(input)
              type is(graph_type)
-                call layer%set_input_graph( [ input(layer%index, :) ] )
+                call layer%set_input_graph( [ input(layer%index, :) ], input_requires_grad_ )
                 cycle
              class is(array_type)
                 call layer%forward(input(layer%index:layer%index,:))
                 do i = 1, size(layer%output,1)
                    do j = 1, size(layer%output,2)
-                      call layer%output(i,j)%set_requires_grad(.false.)
+                      call layer%output(i,j)%set_requires_grad(input_requires_grad_)
                    end do
                 end do
                 cycle
@@ -1749,7 +1756,7 @@ contains
                 call this%batch_input(this%batch_input_next,1)%set(input)
                 call layer%forward(this%batch_input( &
                      this%batch_input_next:this%batch_input_next,:))
-                call layer%output(1,1)%set_requires_grad(.false.)
+                call layer%output(1,1)%set_requires_grad(input_requires_grad_)
                 cycle
              class default
                 call stop_program( &
@@ -1814,7 +1821,7 @@ contains
 
   end subroutine forward_generic2d
 !-------------------------------------------------------------------------------
-  module function forward_eval(this, input) result(output)
+  module function forward_eval(this, input, input_requires_grad) result(output)
     !! Forward pass for evaluation
     implicit none
 
@@ -1823,10 +1830,15 @@ contains
     !! Instance of network
     class(*), dimension(:,:), intent(in) :: input
     !! Input
+    logical, intent(in), optional :: input_requires_grad
+    !! Boolean whether the input requires gradient. Default is .false.
 
     type(array_type), pointer :: output(:,:)
     !! Output
+    logical :: input_requires_grad_
 
+    input_requires_grad_ = input_requires_grad
+    if(present(input_requires_grad)) input_requires_grad_ = input_requires_grad
     nullify(output)
     if(allocated(this%leaf_vertices))then
        if(size(this%leaf_vertices,1).gt.1)then
@@ -1837,12 +1849,12 @@ contains
           return
        end if
     end if
-    call this%forward(input)
+    call this%forward(input, input_requires_grad=input_requires_grad_)
     output => this%model(this%leaf_layer_id(1))%layer%output
 
   end function forward_eval
 !-------------------------------------------------------------------------------
-  module function forward_eval_multi(this, input) result(output)
+  module function forward_eval_multi(this, input, input_requires_grad) result(output)
     !! Forward pass for evaluation
     implicit none
 
@@ -1851,6 +1863,8 @@ contains
     !! Instance of network
     class(*), dimension(:,:), intent(in) :: input
     !! Input
+    logical, intent(in), optional :: input_requires_grad
+    !! Boolean whether the input requires gradient. Default is .false.
 
     type(array_ptr_type), pointer :: output(:)
     !! Output
@@ -1858,8 +1872,11 @@ contains
     ! Local variables
     integer :: l
     !! Loop index
+    logical :: input_requires_grad_
 
-    call this%forward(input)
+    input_requires_grad_ = .false.
+    if(present(input_requires_grad)) input_requires_grad_ = input_requires_grad
+    call this%forward(input, input_requires_grad=input_requires_grad_)
     allocate(output(size(this%leaf_vertices,1)))
     do l = 1, size(this%leaf_vertices,1)
        output(l)%array => this%model(this%leaf_layer_id(l))%layer%output
