@@ -108,9 +108,7 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
-    if(this%forward_basis%allocated) call this%forward_basis%deallocate()
-    if(this%inverse_basis%allocated) call this%inverse_basis%deallocate()
+    ! array_type components are non-owning handles; do not release them here.
 
   end subroutine finalise_spectral_filter
 !###############################################################################
@@ -242,7 +240,7 @@ contains
     !! Buffer for default initialiser lookup
 
     this%name = "spectral_filter"
-    this%type = "spfl"
+    this%type = "nop"
     this%input_rank = 1
     this%output_rank = 1
     this%use_bias = use_bias
@@ -322,8 +320,9 @@ contains
     ! params(2): W    local bypass weights    [num_outputs x num_inputs]
     ! params(3): b    bias                    [num_outputs]  (optional)
     !---------------------------------------------------------------------------
-    allocate(this%weight_shape(2,1))
-    this%weight_shape(:,1) = [ this%num_outputs, this%num_inputs ]
+    allocate(this%weight_shape(2,2))
+    this%weight_shape(:,1) = [ this%num_modes, 1 ]
+    this%weight_shape(:,2) = [ this%num_outputs, this%num_inputs ]
 
     if(this%use_bias)then
        this%bias_shape = [ this%num_outputs ]
@@ -378,7 +377,6 @@ contains
     ! Build fixed forward DCT basis Phi [num_modes x num_inputs]
     !   Phi(k,j) = cos( pi * (k-1) * (j - 0.5) / n_in )
     !---------------------------------------------------------------------------
-    if(this%forward_basis%allocated) call this%forward_basis%deallocate()
     call this%forward_basis%allocate( &
          [this%num_modes, this%num_inputs, 1])
     this%forward_basis%is_sample_dependent = .false.
@@ -401,7 +399,6 @@ contains
     ! Build fixed inverse DCT basis Phi_inv [num_outputs x num_modes]
     !   Phi_inv(i,k) = cos( pi * (k-1) * (i - 0.5) / n_out )
     !---------------------------------------------------------------------------
-    if(this%inverse_basis%allocated) call this%inverse_basis%deallocate()
     call this%inverse_basis%allocate( &
          [this%num_outputs, this%num_modes, 1])
     this%inverse_basis%is_sample_dependent = .false.
@@ -425,7 +422,6 @@ contains
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
     allocate(this%output(1,1))
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine init_spectral_filter
 !###############################################################################

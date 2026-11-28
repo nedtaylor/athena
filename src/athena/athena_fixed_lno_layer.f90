@@ -107,9 +107,7 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
-    if(this%encoder_basis%allocated) call this%encoder_basis%deallocate()
-    if(this%decoder_basis%allocated) call this%decoder_basis%deallocate()
+    ! array_type components are non-owning handles; do not release them here.
 
   end subroutine finalise_fixed_lno
 !###############################################################################
@@ -382,7 +380,6 @@ contains
     !   E(k,j) = exp(-s_k * t_j)
     !   s_k = k * pi,  t_j = (j-1)/(n_in-1)
     !---------------------------------------------------------------------------
-    if(this%encoder_basis%allocated) call this%encoder_basis%deallocate()
     call this%encoder_basis%allocate( &
          [this%num_modes, this%num_inputs, 1])
     this%encoder_basis%is_sample_dependent = .false.
@@ -408,7 +405,6 @@ contains
     !   D(i,k) = exp(-s_k * tau_i)
     !   s_k = k * pi,  tau_i = (i-1)/(n_out-1)
     !---------------------------------------------------------------------------
-    if(this%decoder_basis%allocated) call this%decoder_basis%deallocate()
     call this%decoder_basis%allocate( &
          [this%num_outputs, this%num_modes, 1])
     this%decoder_basis%is_sample_dependent = .false.
@@ -434,7 +430,6 @@ contains
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
     allocate(this%output(1,1))
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine init_fixed_lno
 !###############################################################################
