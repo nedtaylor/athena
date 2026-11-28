@@ -47,6 +47,7 @@ module athena__orthogonal_nop_block
   private
 
   public :: read_orthogonal_nop_block
+  public :: orthogonal_nop_block_type
 
 
   type, extends(learnable_layer_type) :: orthogonal_nop_block_type
@@ -107,7 +108,7 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
+    ! array_type components are non-owning handles; do not release them here.
 
   end subroutine finalise_ono
 !###############################################################################
@@ -333,7 +334,6 @@ contains
 
     ! Release any existing storage so a repeated init reinitialises cleanly
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
     if(allocated(this%params)) deallocate(this%params)
     if(allocated(this%weight_shape)) deallocate(this%weight_shape)
     if(allocated(this%bias_shape)) deallocate(this%bias_shape)

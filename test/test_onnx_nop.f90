@@ -20,6 +20,7 @@ program test_onnx_nop
   call check_fixed_lno_roundtrip(input)
   call check_neural_operator_roundtrip(input)
   call check_orthogonal_nop_roundtrip(input)
+  call check_spectral_filter_roundtrip(input)
 
 
 !-------------------------------------------------------------------------------

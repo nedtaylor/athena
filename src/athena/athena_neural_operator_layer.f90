@@ -116,7 +116,7 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
+    ! array_type components are non-owning handles; do not release them here.
 
   end subroutine finalise_neural_operator
 !###############################################################################
@@ -432,7 +432,6 @@ contains
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
     allocate(this%output(1,1))
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine init_neural_operator
 !###############################################################################
