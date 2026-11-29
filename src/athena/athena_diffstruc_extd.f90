@@ -13,7 +13,7 @@ module athena__diffstruc_extd
   public :: array_ptr_type
   public :: add_layers, concat_layers
   public :: add_bias
-  public :: piecewise, softmax, swish
+  public :: piecewise, softmax, swish, softplus
   public :: huber
   public :: avgpool1d, avgpool2d, avgpool3d
   public :: maxpool1d, maxpool2d, maxpool3d
@@ -98,6 +98,13 @@ module athena__diffstruc_extd
        real(real32), intent(in) :: beta
        type(array_type), pointer :: output
      end function swish_array
+  end interface
+
+  interface softplus
+     module function softplus_array(input) result(output)
+       class(array_type), intent(in), target :: input
+       type(array_type), pointer :: output
+     end function softplus_array
   end interface
 !-------------------------------------------------------------------------------
 
