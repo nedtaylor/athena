@@ -513,6 +513,77 @@ contains
 
 
 !###############################################################################
+  module function softplus_array(input) result(output)
+    !! Softplus activation function using a numerically stable formulation
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in), target :: input
+    !! Input tensor
+    type(array_type), pointer :: output
+    !! Softplus output tensor
+
+    ! Local variables
+    integer :: i, s
+    !! Element and sample indices
+    real(real32) :: x
+    !! Current input value
+
+    output => input%create_result()
+    do concurrent(s = 1:size(input%val,2), i = 1:size(input%val,1))
+       x = input%val(i,s)
+       output%val(i,s) = max(x,0.0_real32) + log(1.0_real32 + exp(-abs(x)))
+    end do
+
+    output%value_partial_ok = .true.
+    output%get_partial_left => get_partial_softplus
+    output%get_partial_left_val => get_partial_softplus_val
+    if(input%requires_grad)then
+       output%requires_grad = .true.
+       output%is_forward = input%is_forward
+       output%operation = 'softplus'
+       output%left_operand => canonical(input)
+    end if
+
+  end function softplus_array
+!-------------------------------------------------------------------------------
+  function get_partial_softplus(this, upstream_grad) result(output)
+    !! Get partial derivative of softplus activation
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(inout) :: this
+    !! Forward result node
+    type(array_type), intent(in) :: upstream_grad
+    !! Upstream gradient
+    type(array_type) :: output
+    !! Gradient output
+
+    call output%allocate(array_shape=shape(this%left_operand%val))
+    call get_partial_softplus_val(this, upstream_grad%val, output%val)
+
+  end function get_partial_softplus
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_softplus_val(this, upstream_grad, output)
+    !! Get partial derivative of softplus activation (in-place version)
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in) :: this
+    !! Forward result node
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    !! Upstream gradient
+    real(real32), dimension(:,:), intent(out) :: output
+    !! Gradient output
+
+    output = upstream_grad * 0.5_real32 * &
+         (1.0_real32 + tanh(0.5_real32*this%left_operand%val))
+
+  end subroutine get_partial_softplus_val
+!###############################################################################
+
+
+!###############################################################################
   function softmax_reverse_array(softmax, gradient, dim) result(output)
     !! Softmax function for reverse mode autodiff
     implicit none
