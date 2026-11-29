@@ -21,6 +21,7 @@ program test_onnx_nop
   call check_neural_operator_roundtrip(input)
   call check_orthogonal_nop_roundtrip(input)
   call check_spectral_filter_roundtrip(input)
+  call check_orthogonal_attention_roundtrip(input)
 
 
 !-------------------------------------------------------------------------------
@@ -171,18 +172,21 @@ contains
   subroutine check_orthogonal_attention_roundtrip(input_batch)
     real(real32), intent(in) :: input_batch(:,:)
     type(network_type) :: network, imported_network
+    type(orthogonal_attention_layer_type) :: attn_layer
     real(real32), allocatable :: output_ref(:,:), output_new(:,:)
 
     write(*,'("Checking orthogonal_attention ONNX round-trip")')
 
-    call network%add(orthogonal_attention_layer_type( &
+    attn_layer = orthogonal_attention_layer_type( &
          num_inputs = num_inputs, &
          num_outputs = 9, &
          num_basis = 4, &
-         key_dim = 6, &
          use_bias = .true., &
          activation = 'leaky_relu' &
-    ))
+    )
+    attn_layer%params(2)%val(:,1) = &
+         [0.4_real32, -0.2_real32, 0.1_real32, -0.5_real32]
+    call network%add(attn_layer)
     call compile_nop_network(network)
     output_ref = network%predict(input_batch)
 

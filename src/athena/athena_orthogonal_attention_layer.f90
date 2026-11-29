@@ -2,52 +2,48 @@ module athena__orthogonal_attention_layer
   !! Module containing implementation of an Orthogonal Attention layer
   !!
   !! This module implements the Orthogonal Attention mechanism from
-  !! "Improved Operator Learning by Orthogonal Attention" (Luo et al., 2024).
+  !! "Improved Operator Learning by Orthogonal Attention" (Xiao et al., arXiv:2310.12487).
   !!
-  !! Instead of softmax attention, this layer projects queries and keys
-  !! onto a learned orthonormal basis of dimension \(k \ll N\), giving
-  !! a linear-cost approximation to the attention kernel.
-  !!
+  !! The paper's per-mode positive gate is used rather than pairwise attention.
   !! Given input \(\mathbf{u} \in \mathbb{R}^{n_{in}}\):
   !!
   !! \[
-  !!   \mathbf{Q} = \mathbf{W}_Q\,\mathbf{u}, \quad
-  !!   \mathbf{K} = \mathbf{W}_K\,\mathbf{u}, \quad
-  !!   \mathbf{V} = \mathbf{W}_V\,\mathbf{u}
+  !!   \mathbf{c} = \mathbf{\Phi}^T\mathbf{u}, \quad
+  !!   \mathbf{g} = \operatorname{softplus}(\mathbf{\mu})
   !! \]
   !!
   !! The orthogonal basis \(\mathbf{\Phi} \in \mathbb{R}^{n_{in} \times k}\)
-  !! is obtained by QR decomposition of learnable weights
-  !! \(\mathbf{B} \in \mathbb{R}^{n_{in} \times k}\).
-  !!
-  !! The attention output is:
-  !! \[
-  !!   \text{Attn}(\mathbf{u}) = \mathbf{\Phi}\,
-  !!     (\mathbf{\Phi}^T \mathbf{Q})^T\,
-  !!     (\mathbf{\Phi}^T \mathbf{K})\,
-  !!     \mathbf{V}
-  !! \]
+  !! is obtained by modified Gram-Schmidt orthogonalisation of learnable
+  !! weights \(\mathbf{B} \in \mathbb{R}^{n_{in} \times k}\) (a standalone
+  !! analogue of the paper's `ort` of NN features).
   !!
   !! The layer output is:
   !! \[
   !!   \mathbf{v} = \sigma\!\bigl(
-  !!     \text{Attn}(\mathbf{u}) + \mathbf{W}\,\mathbf{u} + \mathbf{b}
+  !!     \mathbf{W}\,(\mathbf{\Phi}\,\operatorname{diag}(\mathbf{g})\,
+  !!     \mathbf{c} + \mathbf{u}) + \mathbf{b}
   !!   \bigr)
   !! \]
   !!
+  !! This layer implements the paper's orthogonal-attention update (Eq. 5) for
+  !! a single-channel input: `Φ diag(softplus(μ)) Φᵀu + u`, followed by Athena's
+  !! affine readout `W` and activation. The paper's pointwise LayerNorm is
+  !! degenerate for one channel and is omitted; the paper's FFN is represented
+  !! by the readout `W` + activation; `w_V` is a scalar for single-channel input
+  !! and is absorbed into `μ`; `Φ` is obtained by Gram-Schmidt of `B` rather than
+  !! the paper's EMA-covariance eigenbasis, so mode ordering/truncation can differ.
+  !!
   !! Parameters (learnable):
-  !!   - \(\mathbf{W}_Q \in \mathbb{R}^{d_k \times n_{in}}\)
-  !!   - \(\mathbf{W}_K \in \mathbb{R}^{d_k \times n_{in}}\)
-  !!   - \(\mathbf{W}_V \in \mathbb{R}^{n_{out} \times n_{in}}\)
   !!   - \(\mathbf{B}   \in \mathbb{R}^{n_{in} \times k}\)  (basis, orthogonalised)
-  !!   - \(\mathbf{W}   \in \mathbb{R}^{n_{out} \times n_{in}}\)  (bypass)
+  !!   - \(\mathbf{\mu} \in \mathbb{R}^{k}\)  (per-mode log-gain, initialised to zero)
+  !!   - \(\mathbf{W}   \in \mathbb{R}^{n_{out} \times n_{in}}\)  (output projection)
   !!   - \(\mathbf{b}   \in \mathbb{R}^{n_{out}}\)  (optional bias)
   use coreutils, only: real32, stop_program
   use athena__base_layer, only: learnable_layer_type, base_layer_type
   use athena__misc_types, only: base_actv_type, base_init_type, &
        onnx_attribute_type
-  use diffstruc, only: array_type, matmul, operator(+), operator(*), tanh
-  use athena__diffstruc_extd, only: ono_encode, ono_decode, softmax
+  use diffstruc, only: array_type, matmul, operator(+)
+  use athena__diffstruc_extd, only: ono_encode, ono_decode, elem_scale, softplus
   implicit none
 
 
@@ -65,8 +61,6 @@ module athena__orthogonal_attention_layer
      !! Number of output features / discretisation points
      integer :: num_basis = 0
      !! Number of orthogonal basis functions (k)
-     integer :: key_dim = 0
-     !! Dimension of query/key projections (d_k)
    contains
      procedure, pass(this) :: get_num_params => get_num_params_ono_attn
      procedure, pass(this) :: set_hyperparams => set_hyperparams_ono_attn
@@ -83,14 +77,13 @@ module athena__orthogonal_attention_layer
 
   interface orthogonal_attention_layer_type
      module function layer_setup( &
-          num_outputs, num_basis, key_dim, &
+          num_outputs, num_basis, &
           num_inputs, use_bias, &
           activation, &
           kernel_initialiser, bias_initialiser, verbose &
      ) result(layer)
        integer, intent(in) :: num_outputs
        integer, intent(in) :: num_basis
-       integer, optional, intent(in) :: key_dim
        integer, optional, intent(in) :: num_inputs
        logical, optional, intent(in) :: use_bias
        class(*), optional, intent(in) :: activation
@@ -132,16 +125,12 @@ contains
     integer :: num_params
     !! Total number of learnable parameters
 
-    ! W_Q: key_dim * num_inputs
-    ! W_K: key_dim * num_inputs
-    ! W_V: num_outputs * num_inputs
-    ! B:   num_inputs * num_basis  (basis weights to orthogonalise)
-    ! W:   num_outputs * num_inputs (bypass)
-    ! b:   num_outputs (optional)
-    num_params = this%key_dim * this%num_inputs + &     ! W_Q
-         this%key_dim * this%num_inputs + &              ! W_K
-         this%num_outputs * this%num_inputs + &          ! W_V
-         this%num_inputs * this%num_basis + &            ! B
+    ! B: num_inputs * num_basis  (basis weights to orthogonalise)
+    ! mu: num_basis             (per-mode log-gain)
+    ! W:  num_outputs * num_inputs (output projection)
+    ! b:  num_outputs (optional)
+    num_params = this%num_inputs * this%num_basis + &   ! B
+         this%num_basis + &                              ! mu
          this%num_outputs * this%num_inputs              ! W
     if(this%use_bias) num_params = num_params + this%num_outputs
 
@@ -151,7 +140,7 @@ contains
 
 !###############################################################################
   module function layer_setup( &
-       num_outputs, num_basis, key_dim, &
+       num_outputs, num_basis, &
        num_inputs, use_bias, &
        activation, &
        kernel_initialiser, bias_initialiser, verbose &
@@ -165,8 +154,6 @@ contains
     !! Number of output features
     integer, intent(in) :: num_basis
     !! Number of orthogonal basis vectors
-    integer, optional, intent(in) :: key_dim
-    !! Query/key projection dimension
     integer, optional, intent(in) :: num_inputs
     !! Number of input features when known at construction time
     logical, optional, intent(in) :: use_bias
@@ -184,8 +171,6 @@ contains
     ! Local variables
     integer :: verbose_ = 0
     !! Effective verbosity level
-    integer :: key_dim_
-    !! Query/key projection dimension after defaults
     logical :: use_bias_ = .true.
     !! Effective bias flag
     class(base_actv_type), allocatable :: activation_
@@ -195,8 +180,6 @@ contains
 
     if(present(verbose)) verbose_ = verbose
     if(present(use_bias)) use_bias_ = use_bias
-    key_dim_ = num_basis
-    if(present(key_dim)) key_dim_ = key_dim
 
     if(present(activation))then
        activation_ = activation_setup(activation)
@@ -214,7 +197,6 @@ contains
     call layer%set_hyperparams( &
          num_outputs = num_outputs, &
          num_basis = num_basis, &
-         key_dim = key_dim_, &
          use_bias = use_bias_, &
          activation = activation_, &
          kernel_initialiser = kernel_initialiser_, &
@@ -230,7 +212,7 @@ contains
 
 !###############################################################################
   subroutine set_hyperparams_ono_attn( &
-       this, num_outputs, num_basis, key_dim, &
+       this, num_outputs, num_basis, &
        use_bias, &
        activation, &
        kernel_initialiser, bias_initialiser, &
@@ -247,8 +229,6 @@ contains
     !! Number of output features
     integer, intent(in) :: num_basis
     !! Number of orthogonal basis vectors
-    integer, intent(in) :: key_dim
-    !! Query/key projection dimension
     logical, intent(in) :: use_bias
     !! Whether to use a bias term
     class(base_actv_type), allocatable, intent(in) :: activation
@@ -270,7 +250,6 @@ contains
     this%use_bias = use_bias
     this%num_outputs = num_outputs
     this%num_basis = num_basis
-    this%key_dim = key_dim
 
     if(allocated(this%activation)) deallocate(this%activation)
     if(.not.allocated(activation))then
@@ -321,8 +300,6 @@ contains
     !! Verbosity level
 
     ! Local variables
-    integer :: num_inputs, idx, nparams
-    !! Effective fan-in size and reserved scratch integers
     integer :: verbose_ = 0
     !! Effective verbosity level
 
@@ -334,6 +311,25 @@ contains
     !---------------------------------------------------------------------------
     if(.not.allocated(this%input_shape)) call this%set_shape(input_shape)
     this%num_inputs = this%input_shape(1)
+
+    if(this%num_inputs .le. 0)then
+       call stop_program("orthogonal_attention: num_inputs must be positive")
+       return
+    end if
+    if(this%num_outputs .le. 0)then
+       call stop_program("orthogonal_attention: num_outputs must be positive")
+       return
+    end if
+    if(this%num_basis .le. 0)then
+       call stop_program("orthogonal_attention: num_basis must be positive")
+       return
+    end if
+    if(this%num_basis .gt. this%num_inputs)then
+       call stop_program( &
+            "orthogonal_attention: num_basis must not exceed num_inputs")
+       return
+    end if
+
     this%output_shape = [this%num_outputs]
     this%num_params = this%get_num_params()
 
@@ -341,66 +337,47 @@ contains
     !---------------------------------------------------------------------------
     ! Allocate learnable parameters
     !
-    ! params(1): W_Q  query projection   [key_dim x num_inputs]
-    ! params(2): W_K  key projection     [key_dim x num_inputs]
-    ! params(3): W_V  value projection   [num_outputs x num_inputs]
-    ! params(4): B    basis weights       [num_inputs x num_basis]
-    ! params(5): W    bypass weights      [num_outputs x num_inputs]
-    ! params(6): b    bias                [num_outputs]  (optional)
+    ! params(1): B    basis weights      [num_inputs x num_basis]
+    ! params(2): mu   per-mode log-gain  [num_basis]
+    ! params(3): W    output projection  [num_outputs x num_inputs]
+    ! params(4): b    bias               [num_outputs]  (optional)
     !---------------------------------------------------------------------------
-    allocate(this%weight_shape(2,5))
-    this%weight_shape(:,1) = [ this%key_dim, this%num_inputs ]
-    this%weight_shape(:,2) = [ this%key_dim, this%num_inputs ]
+    allocate(this%weight_shape(2,3))
+    this%weight_shape(:,1) = [ this%num_inputs, this%num_basis ]
+    this%weight_shape(:,2) = [ this%num_basis, 1 ]
     this%weight_shape(:,3) = [ this%num_outputs, this%num_inputs ]
-    this%weight_shape(:,4) = [ this%num_inputs, this%num_basis ]
-    this%weight_shape(:,5) = [ this%num_outputs, this%num_inputs ]
 
     if(this%use_bias)then
        this%bias_shape = [ this%num_outputs ]
-       allocate(this%params(6))
+       allocate(this%params(4))
     else
-       allocate(this%params(5))
+       allocate(this%params(3))
     end if
 
-    num_inputs = this%num_inputs
-    if(this%use_bias) num_inputs = this%num_inputs + 1
-
-    ! W_Q
-    call this%params(1)%allocate([this%key_dim, this%num_inputs, 1])
+    ! B (basis weights)
+    call this%params(1)%allocate([this%num_inputs, this%num_basis, 1])
     call this%params(1)%set_requires_grad(.true.)
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
 
-    ! W_K
-    call this%params(2)%allocate([this%key_dim, this%num_inputs, 1])
+    ! mu (per-mode log-gain)
+    call this%params(2)%allocate([this%num_basis, 1])
     call this%params(2)%set_requires_grad(.true.)
     this%params(2)%is_sample_dependent = .false.
     this%params(2)%is_temporary = .false.
 
-    ! W_V
+    ! W (output projection)
     call this%params(3)%allocate([this%num_outputs, this%num_inputs, 1])
     call this%params(3)%set_requires_grad(.true.)
     this%params(3)%is_sample_dependent = .false.
     this%params(3)%is_temporary = .false.
 
-    ! B (basis weights)
-    call this%params(4)%allocate([this%num_inputs, this%num_basis, 1])
-    call this%params(4)%set_requires_grad(.true.)
-    this%params(4)%is_sample_dependent = .false.
-    this%params(4)%is_temporary = .false.
-
-    ! W (bypass)
-    call this%params(5)%allocate([this%num_outputs, this%num_inputs, 1])
-    call this%params(5)%set_requires_grad(.true.)
-    this%params(5)%is_sample_dependent = .false.
-    this%params(5)%is_temporary = .false.
-
     ! b (bias, optional)
     if(this%use_bias)then
-       call this%params(6)%allocate([this%bias_shape, 1])
-       call this%params(6)%set_requires_grad(.true.)
-       this%params(6)%is_sample_dependent = .false.
-       this%params(6)%is_temporary = .false.
+       call this%params(4)%allocate([this%bias_shape, 1])
+       call this%params(4)%set_requires_grad(.true.)
+       this%params(4)%is_sample_dependent = .false.
+       this%params(4)%is_temporary = .false.
     end if
 
 
@@ -409,33 +386,19 @@ contains
     !---------------------------------------------------------------------------
     call this%kernel_init%initialise( &
          this%params(1)%val(:,1), &
-         fan_in = this%num_inputs, fan_out = this%key_dim, &
-         spacing = [ this%key_dim ] &
-    )
-    call this%kernel_init%initialise( &
-         this%params(2)%val(:,1), &
-         fan_in = this%num_inputs, fan_out = this%key_dim, &
-         spacing = [ this%key_dim ] &
-    )
-    call this%kernel_init%initialise( &
-         this%params(3)%val(:,1), &
-         fan_in = num_inputs, fan_out = this%num_outputs, &
-         spacing = [ this%num_outputs ] &
-    )
-    call this%kernel_init%initialise( &
-         this%params(4)%val(:,1), &
          fan_in = this%num_inputs, fan_out = this%num_basis, &
          spacing = [ this%num_inputs ] &
     )
+    this%params(2)%val(:,1) = 0.0_real32
     call this%kernel_init%initialise( &
-         this%params(5)%val(:,1), &
-         fan_in = num_inputs, fan_out = this%num_outputs, &
+         this%params(3)%val(:,1), &
+         fan_in = this%num_inputs, fan_out = this%num_outputs, &
          spacing = [ this%num_outputs ] &
     )
     if(this%use_bias)then
        call this%bias_init%initialise( &
-            this%params(6)%val(:,1), &
-            fan_in = num_inputs, fan_out = this%num_outputs &
+            this%params(4)%val(:,1), &
+            fan_in = this%num_inputs, fan_out = this%num_outputs &
        )
     end if
 
@@ -474,8 +437,8 @@ contains
 
     allocate(B(n, k), Q(n, k))
 
-    ! Reshape B from flat params(4) into [n, k]
-    B = reshape(this%params(4)%val(:,1), [n, k])
+    ! Reshape B from flat params(1) into [n, k]
+    B = reshape(this%params(1)%val(:,1), [n, k])
 
     ! Modified Gram-Schmidt orthogonalisation
     Q = B
@@ -522,20 +485,17 @@ contains
     write(unit,'(3X,"NUM_INPUTS = ",I0)') this%num_inputs
     write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
     write(unit,'(3X,"NUM_BASIS = ",I0)') this%num_basis
-    write(unit,'(3X,"KEY_DIM = ",I0)') this%key_dim
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
     if(this%activation%name .ne. 'none')then
        call this%activation%print_to_unit(unit)
     end if
 
     write(unit,'("WEIGHTS")')
-    write(unit,'(5(E16.8E2))') this%params(1)%val(:,1)   ! W_Q
-    write(unit,'(5(E16.8E2))') this%params(2)%val(:,1)   ! W_K
-    write(unit,'(5(E16.8E2))') this%params(3)%val(:,1)   ! W_V
-    write(unit,'(5(E16.8E2))') this%params(4)%val(:,1)   ! B
-    write(unit,'(5(E16.8E2))') this%params(5)%val(:,1)   ! W
+    write(unit,'(5(E16.8E2))') this%params(1)%val(:,1)   ! B
+    write(unit,'(5(E16.8E2))') this%params(2)%val(:,1)   ! mu
+    write(unit,'(5(E16.8E2))') this%params(3)%val(:,1)   ! W
     if(this%use_bias)then
-       write(unit,'(5(E16.8E2))') this%params(6)%val(:,1) ! b
+       write(unit,'(5(E16.8E2))') this%params(4)%val(:,1) ! b
     end if
     write(unit,'("END WEIGHTS")')
 
@@ -564,7 +524,7 @@ contains
     !! I/O status and effective verbosity level
     integer :: j, k, c, itmp1, iline
     !! Loop counters and parser scratch integers
-    integer :: num_inputs, num_outputs, num_basis, key_dim
+    integer :: num_inputs, num_outputs, num_basis
     !! Parsed layer dimensions
     logical :: use_bias = .true.
     !! Parsed bias flag
@@ -583,7 +543,6 @@ contains
 
     if(present(verbose)) verbose_ = verbose
 
-    key_dim = 0
     iline = 0
     param_line = 0
     final_line = 0
@@ -615,7 +574,10 @@ contains
        case("NUM_BASIS")
           call assign_val(buffer, num_basis, itmp1)
        case("KEY_DIM")
-          call assign_val(buffer, key_dim, itmp1)
+          call stop_program( &
+               "orthogonal_attention: KEY_DIM is not supported; this file " // &
+               "predates the current parameter layout")
+          return
        case("USE_BIAS")
           call assign_val(buffer, use_bias, itmp1)
        case("ACTIVATION")
@@ -646,12 +608,9 @@ contains
     kernel_initialiser = initialiser_setup(kernel_initialiser_name)
     bias_initialiser = initialiser_setup(bias_initialiser_name)
 
-    if(key_dim .eq. 0) key_dim = num_basis
-
     call this%set_hyperparams( &
          num_outputs = num_outputs, &
          num_basis = num_basis, &
-         key_dim = key_dim, &
          use_bias = use_bias, &
          activation = activation, &
          kernel_initialiser = kernel_initialiser, &
@@ -665,8 +624,8 @@ contains
     else
        call move(unit, param_line - iline, iostat=stat)
 
-       ! Read W_Q
-       num_vals = key_dim * num_inputs
+       ! Read B
+       num_vals = num_inputs * num_basis
        allocate(data_list(num_vals), source=0._real32)
        c = 1; k = 1
        do while(c.le.num_vals)
@@ -679,8 +638,8 @@ contains
        this%params(1)%val(:,1) = data_list
        deallocate(data_list)
 
-       ! Read W_K
-       num_vals = key_dim * num_inputs
+       ! Read mu
+       num_vals = num_basis
        allocate(data_list(num_vals), source=0._real32)
        c = 1; k = 1
        do while(c.le.num_vals)
@@ -693,7 +652,7 @@ contains
        this%params(2)%val(:,1) = data_list
        deallocate(data_list)
 
-       ! Read W_V
+       ! Read W
        num_vals = num_outputs * num_inputs
        allocate(data_list(num_vals), source=0._real32)
        c = 1; k = 1
@@ -707,34 +666,6 @@ contains
        this%params(3)%val(:,1) = data_list
        deallocate(data_list)
 
-       ! Read B
-       num_vals = num_inputs * num_basis
-       allocate(data_list(num_vals), source=0._real32)
-       c = 1; k = 1
-       do while(c.le.num_vals)
-          read(unit,'(A)',iostat=stat) buffer
-          if(stat.ne.0) exit
-          k = icount(buffer)
-          read(buffer,*,iostat=stat) (data_list(j),j=c,c+k-1)
-          c = c + k
-       end do
-       this%params(4)%val(:,1) = data_list
-       deallocate(data_list)
-
-       ! Read W (bypass)
-       num_vals = num_outputs * num_inputs
-       allocate(data_list(num_vals), source=0._real32)
-       c = 1; k = 1
-       do while(c.le.num_vals)
-          read(unit,'(A)',iostat=stat) buffer
-          if(stat.ne.0) exit
-          k = icount(buffer)
-          read(buffer,*,iostat=stat) (data_list(j),j=c,c+k-1)
-          c = c + k
-       end do
-       this%params(5)%val(:,1) = data_list
-       deallocate(data_list)
-
        ! Read b if use_bias
        if(use_bias)then
           allocate(data_list(num_outputs), source=0._real32)
@@ -746,7 +677,7 @@ contains
              read(buffer,*,iostat=stat) (data_list(j),j=c,c+k-1)
              c = c + k
           end do
-          this%params(6)%val(:,1) = data_list(1:num_outputs)
+          this%params(4)%val(:,1) = data_list(1:num_outputs)
           deallocate(data_list)
        end if
 
@@ -799,29 +730,10 @@ contains
   subroutine forward_ono_attn(this, input)
     !! Forward propagation for the Orthogonal Attention layer
     !!
-    !! Computes:
-    !!   Q = W_Q @ u                                          [k, batch]
-    !!   K = W_K @ u                                          [k, batch]
-    !!
-    !!   scores = tanh( (Q * K) / sqrt(k) )                   [k, batch]
-    !!            bounded per-basis interaction scores
-    !!
-    !!   attn = softmax(scores, dim=1)                        [k, batch]
-    !!          normalised attention weights across basis modes
-    !!
-    !!   spectral = Q(B)^T @ u                                [k, batch]
-    !!              project input to orthogonal spectral basis
-    !!
-    !!   modulated = spectral + attn * spectral               [k, batch]
-    !!               residual spectral modulation
-    !!
-    !!   decoded = Q(B) @ modulated                           [n_in, batch]
-    !!             decode modulated spectral representation
-    !!
-    !!   attn_out = W_V @ decoded                             [n_out, batch]
-    !!   bypass   = W @ u                                     [n_out, batch]
-    !!
-    !!   v = sigma( attn_out + bypass + b )
+    !! Computes the paper's per-mode positive-gain path:
+    !!   c   = Q(B)^T @ u                                  [k, batch]
+    !!   g   = softplus(mu)                                [k, 1]
+    !!   out = sigma( W @ ( Q(B) @ (g * c) + u ) + b )     [n_out, batch]
     implicit none
 
     ! Arguments
@@ -831,63 +743,33 @@ contains
     !! Input batch tensor collection
 
     ! Local variables
-    type(array_type), pointer :: ptr, ptr_attn, ptr_bypass
-    !! Combined output, attention-path output and bypass-path output
-    type(array_type), pointer :: ptr_Q, ptr_K, ptr_coeff
-    !! Query, key and per-basis attention coefficient tensors
-    type(array_type), pointer :: ptr_spec, ptr_mod, ptr_decoded
-    !! Spectral encoding, modulated spectrum and decoded tensors
+    type(array_type), pointer :: ptr, ptr_spec, ptr_gain, ptr_scaled
+    !! Combined output, spectral coefficients and positive gain tensors
+    type(array_type), pointer :: ptr_decoded, ptr_sum
+    !! Decoded spectral path and paper residual sum
 
     integer :: n, nb
     !! Input size and basis count
-    real(real32) :: scale
-    !! Precomputed scaling factor for attention scores
 
 
     n = this%num_inputs
     nb = this%num_basis
 
-
     !---------------------------------------------------------------------------
-    ! Scaling (critical for stability)
+    ! Per-mode positive gain in the orthogonal basis
     !---------------------------------------------------------------------------
-    scale = 1.0_real32 / sqrt(real(this%key_dim, kind=real32))
+    ptr_spec    => ono_encode(input(1,1), this%params(1), n, nb)   ! [k, batch]
+    ptr_gain    => softplus(this%params(2))                        ! [k, 1]
+    ptr_scaled  => elem_scale(ptr_spec, ptr_gain)                  ! [k, batch]
+    ptr_decoded => ono_decode(ptr_scaled, this%params(1), n, nb)   ! [n, batch]
 
-
-    !---------------------------------------------------------------------------
-    ! Attention scores from Q and K projections
-    !---------------------------------------------------------------------------
-    ptr_Q => matmul(this%params(1), input(1,1))    ! W_Q @ u: [k, batch]
-    ptr_K => matmul(this%params(2), input(1,1))    ! W_K @ u: [k, batch]
-
-
-    !---------------------------------------------------------------------------
-    ! Stable interaction (bounded instead of raw product)
-    !---------------------------------------------------------------------------
-    ptr_coeff => ptr_Q * ptr_K * scale             ! scaled interaction
-    ptr_coeff => tanh(ptr_coeff)                   ! bound to [-1, 1]
-    ptr_coeff => softmax(ptr_coeff, 1)             ! [k, batch], sum_k = 1
-
-
-    !---------------------------------------------------------------------------
-    ! Spectral pathway: modulate spectral coefficients by attention scores
-    !---------------------------------------------------------------------------
-    ptr_spec => ono_encode(input(1,1), this%params(4), n, nb)  ! [k, batch]
-    ptr_mod  => ptr_coeff * ptr_spec                           ! [k, batch]
-    ptr_decoded => ono_decode(ptr_mod, this%params(4), n, nb)  ! [n, batch]
-
-    ! Value projection
-    ptr_attn => matmul(this%params(3), ptr_decoded)  ! [n_out, batch]
-
-    ! Bypass: W @ u
-    ptr_bypass => matmul(this%params(5), input(1,1))   ! [n_out, batch]
-
-    ! Combine: attn_out + bypass
-    ptr => ptr_attn + ptr_bypass
+    ! Paper residual plus the post-residual projection
+    ptr_sum     => ptr_decoded + input(1,1)                        ! [n, batch]
+    ptr         => matmul(this%params(3), ptr_sum)                 ! [n_out, batch]
 
     ! Add bias
     if(this%use_bias)then
-       ptr => ptr + this%params(6)
+       ptr => ptr + this%params(4)
     end if
 
     ! Apply activation
@@ -919,7 +801,7 @@ contains
     character(32) :: buffer
     !! Buffer for integer-to-string conversion
 
-    allocate(attributes(6))
+    allocate(attributes(5))
 
     write(buffer, '(I0)') this%num_inputs
     attributes(1) = onnx_attribute_type( &
@@ -930,17 +812,14 @@ contains
     write(buffer, '(I0)') this%num_basis
     attributes(3) = onnx_attribute_type( &
          name='num_basis', type='int', val=trim(buffer))
-    write(buffer, '(I0)') this%key_dim
-    attributes(4) = onnx_attribute_type( &
-         name='key_dim', type='int', val=trim(buffer))
     if(this%use_bias)then
        buffer = '1'
     else
        buffer = '0'
     end if
-    attributes(5) = onnx_attribute_type( &
+    attributes(4) = onnx_attribute_type( &
          name='use_bias', type='int', val=trim(buffer))
-    attributes(6) = onnx_attribute_type( &
+    attributes(5) = onnx_attribute_type( &
          name='activation', type='string', val=trim(this%activation%name))
 
   end function get_attributes_ono_attn

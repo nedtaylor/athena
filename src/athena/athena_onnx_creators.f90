@@ -838,41 +838,27 @@ contains
     !! Constructed orthogonal attention layer
 
     ! Local variables
-    integer :: num_inputs, num_outputs, num_modes, key_dim, verbose_
-    !! Parsed layer dimensions, key dimension and effective verbosity level
+    integer :: num_inputs, num_outputs, num_modes, verbose_
+    !! Parsed layer dimensions and effective verbosity level
     logical :: use_bias
     !! Whether the imported layer uses bias
     character(64) :: activation_name, nop_prefix
-    integer :: k, pos, pos2
-    !! Parsing indices
-    character(256) :: token, key, val
 
     verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
-    num_inputs = 0; num_outputs = 0; num_modes = 0; key_dim = 0
+    num_inputs = 0; num_outputs = 0; num_modes = 0
     use_bias = .true.; activation_name = 'none'
 
     call parse_nop_metadata(meta_value, &
          num_inputs, num_outputs, num_modes, use_bias, activation_name)
 
-    ! Also parse key_dim
-    pos = 1
-    do while(pos .le. len_trim(meta_value))
-       pos2 = index(meta_value(pos:), ';')
-       if(pos2 .eq. 0)then
-          token = meta_value(pos:len_trim(meta_value))
-          pos = len_trim(meta_value) + 1
-       else
-          token = meta_value(pos:pos+pos2-2)
-          pos = pos + pos2
-       end if
-       k = index(token, '=')
-       if(k .eq. 0) cycle
-       key = trim(adjustl(token(1:k-1)))
-       val = trim(adjustl(token(k+1:)))
-       if(trim(key) .eq. 'key_dim') read(val, *) key_dim
-    end do
+    if(index(meta_value,'key_dim=') .gt. 0)then
+       call stop_program( &
+            "orthogonal_attention: legacy ONNX metadata with key_dim is " // &
+            "not supported; re-export with the current parameter layout")
+       return
+    end if
 
     nop_prefix = extract_nop_prefix(meta_key)
 
@@ -882,31 +868,24 @@ contains
       attn_layer = orthogonal_attention_layer_type( &
            num_outputs = num_outputs, &
            num_basis = num_modes, &
-           key_dim = key_dim, &
            num_inputs = num_inputs, &
            use_bias = use_bias, &
            activation = trim(activation_name) &
       )
 
-      ! params: (1) W_Q, (2) W_K, (3) W_V, (4) B, (5) W, (6) b
+      ! params: (1) B, (2) mu, (3) W, (4) b
       call load_nop_param_from_inits( &
            attn_layer%params(1), nop_prefix, '_param1', &
-           inits, size(inits), [key_dim, num_inputs])
+           inits, size(inits), [num_inputs, num_modes])
       call load_nop_param_from_inits( &
            attn_layer%params(2), nop_prefix, '_param2', &
-           inits, size(inits), [key_dim, num_inputs])
+           inits, size(inits), [num_modes, 1])
       call load_nop_param_from_inits( &
            attn_layer%params(3), nop_prefix, '_param3', &
            inits, size(inits), [num_outputs, num_inputs])
-      call load_nop_param_from_inits( &
-           attn_layer%params(4), nop_prefix, '_param4', &
-           inits, size(inits), [num_inputs, num_modes])
-      call load_nop_param_from_inits( &
-           attn_layer%params(5), nop_prefix, '_param5', &
-           inits, size(inits), [num_outputs, num_inputs])
       if(use_bias)then
          call load_nop_param_from_inits( &
-              attn_layer%params(6), nop_prefix, '_param6', &
+              attn_layer%params(4), nop_prefix, '_param4', &
               inits, size(inits), [num_outputs, 1])
       end if
 
