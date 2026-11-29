@@ -18,8 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed orthogonal NOP (ONO) basis gradients for batch sizes greater than one
 - Fixed NOP ONNX round-trip segfault from layer finalisers releasing non-owning diffstruc `array_type` handles, and fixed spectral-filter ONNX layer type and weight-shape serialisation
 
+### Changed
+- Orthogonal attention now implements the paper's per-mode positive gain `diag(softplus(μ))` and post-residual projection (`Φ diag(softplus(μ)) Φᵀu + u`, then `W` + activation)
 
 ### Removed
+- Removed `key_dim`, `W_Q`, `W_K`, `W_V`, and the separate bypass from orthogonal attention; old text/ONNX checkpoints containing `key_dim` are rejected. The third positional constructor argument is now `num_inputs`; use keyword arguments when migrating
 - Removed per-layer `z` pre-activation scratch buffers from the neural operator layers
 
 ## [2.1.1] - 2026-04-15

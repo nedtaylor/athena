@@ -9,7 +9,7 @@ Neural Operator Layers
 * :ref:`spectral_filter_layer_type <spectral-filter-layer>` - Spectral filter layer with fixed DCT bases and learnable per-mode weights
 * :ref:`graph_nop_layer_type <graph-nop-layer>` - Graph neural operator layer with learned edge kernels on irregular graphs
 * :ref:`orthogonal_nop_block_type <orthogonal-nop-block>` - Orthogonal neural operator block with learned orthonormal basis and spectral mixing
-* :ref:`orthogonal_attention_layer_type <orthogonal-attention-layer>` - Orthogonal attention layer with low-rank basis projection and local bypass
+* :ref:`orthogonal_attention_layer_type <orthogonal-attention-layer>` - Orthogonal attention layer with low-rank basis projection, per-mode positive gain and input residual
 
 
 .. toctree::
