@@ -50,8 +50,6 @@ module athena__neural_operator_layer
      !! Number of inputs (discretisation points of the input function)
      integer :: num_outputs
      !! Number of outputs (discretisation points of the output function)
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values (forward propagation)
    contains
      procedure, pass(this) :: get_num_params => get_num_params_neural_operator
      !! Get the number of parameters for the neural operator layer
@@ -768,10 +766,7 @@ contains
     if(trim(this%activation%name) .eq. "none")then
        call this%output(1,1)%assign_replacing_history(ptr)
     else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_replacing_history(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
+       ptr => this%activation%apply(ptr)
        call this%output(1,1)%assign_replacing_history(ptr)
     end if
     this%output(1,1)%is_temporary = .false.

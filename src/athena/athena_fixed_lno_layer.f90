@@ -59,8 +59,6 @@ module athena__fixed_lno_layer
      !! Fixed Laplace encoder basis E [num_modes x num_inputs]
      type(array_type) :: decoder_basis
      !! Fixed Laplace decoder basis D [num_outputs x num_modes]
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values
    contains
      procedure, pass(this) :: get_num_params => get_num_params_fixed_lno
      procedure, pass(this) :: set_hyperparams => set_hyperparams_fixed_lno
@@ -719,10 +717,7 @@ contains
     if(trim(this%activation%name) .eq. "none")then
        call this%output(1,1)%assign_replacing_history(ptr)
     else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_replacing_history(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
+       ptr => this%activation%apply(ptr)
        call this%output(1,1)%assign_replacing_history(ptr)
     end if
     this%output(1,1)%is_temporary = .false.

@@ -67,8 +67,6 @@ module athena__orthogonal_attention_layer
      !! Number of orthogonal basis functions (k)
      integer :: key_dim = 0
      !! Dimension of query/key projections (d_k)
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values
    contains
      procedure, pass(this) :: get_num_params => get_num_params_ono_attn
      procedure, pass(this) :: set_hyperparams => set_hyperparams_ono_attn
@@ -897,10 +895,7 @@ contains
     if(trim(this%activation%name) .eq. "none")then
        call this%output(1,1)%assign_replacing_history(ptr)
     else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_replacing_history(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
+       ptr => this%activation%apply(ptr)
        call this%output(1,1)%assign_replacing_history(ptr)
     end if
     this%output(1,1)%is_temporary = .false.
