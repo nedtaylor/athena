@@ -61,8 +61,6 @@ module athena__dynamic_lno_layer
      !! Number of outputs (discretisation points)
      integer :: num_modes
      !! Number of Laplace spectral modes
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values
    contains
      procedure, pass(this) :: get_num_params => get_num_params_dynamic_lno
      procedure, pass(this) :: set_hyperparams => set_hyperparams_dynamic_lno
@@ -785,10 +783,7 @@ contains
     if(trim(this%activation%name) .eq. "none")then
        call this%output(1,1)%assign_replacing_history(ptr)
     else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_replacing_history(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
+       ptr => this%activation%apply(ptr)
        call this%output(1,1)%assign_replacing_history(ptr)
     end if
     this%output(1,1)%is_temporary = .false.

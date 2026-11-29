@@ -2,7 +2,7 @@ module athena__orthogonal_nop_block
   !! Module containing implementation of an Orthogonal Neural Operator layer
   !!
   !! This module implements the Orthogonal Neural Operator (ONO) from
-  !! "Improved Operator Learning by Orthogonal Attention" (Luo et al., 2024).
+  !! "Improved Operator Learning by Orthogonal Attention" (Xiao et al., 2023).
   !!
   !! The ONO layer uses an orthogonal attention kernel to approximate the
   !! integral operator. It combines:
@@ -58,8 +58,6 @@ module athena__orthogonal_nop_block
      !! Number of outputs (discretisation points)
      integer :: num_basis = 0
      !! Number of orthogonal basis functions (k)
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values
    contains
      procedure, pass(this) :: get_num_params => get_num_params_ono
      procedure, pass(this) :: set_hyperparams => set_hyperparams_ono
@@ -944,10 +942,7 @@ contains
     if(trim(this%activation%name) .eq. "none")then
        call this%output(1,1)%assign_replacing_history(ptr)
     else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_replacing_history(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
+       ptr => this%activation%apply(ptr)
        call this%output(1,1)%assign_replacing_history(ptr)
     end if
     this%output(1,1)%is_temporary = .false.
