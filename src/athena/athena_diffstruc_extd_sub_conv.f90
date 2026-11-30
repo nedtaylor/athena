@@ -130,7 +130,7 @@ contains
     if(input%requires_grad .or. kernel%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'conv'//char(iachar('0') + nd)//'d'
+       call set_operation(output, 'conv'//char(iachar('0') + nd)//'d')
        output%left_operand => canonical(input)
        output%right_operand => canonical(kernel)
     end if

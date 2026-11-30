@@ -217,6 +217,8 @@ program test_optimiser
     allocate(opt_seg, source=adam_optimiser_type( &
          learning_rate = 0.1_real32, num_params = num_params &
     ))
+    opt_full%iter = 1
+    opt_seg%iter = 1
     call opt_full%minimise(p_full, g_full)
     call opt_seg%minimise(p_seg(1:4), g_seg(1:4), offset=0)
     call opt_seg%minimise(p_seg(5:10), g_seg(5:10), offset=4)

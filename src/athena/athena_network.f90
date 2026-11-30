@@ -229,8 +229,8 @@ module athena__network
 
      procedure, pass(this) :: nullify_graph
      !! Nullify graph data in the network to free memory
-     procedure, pass(this), private :: discard_forward_history
-     !! Discard forward pass history to free memory
+     procedure, pass(this) :: discard_forward_history
+     !! Discard forward pass history and release the batch input records
      procedure, pass(this), private :: discard_output_history
      !! Discard the expression history held by layer outputs
      procedure, pass(this), private :: release_batch_input

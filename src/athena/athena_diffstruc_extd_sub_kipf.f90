@@ -53,7 +53,7 @@ contains
     if(vertex_features%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = vertex_features%is_forward
-       c%operation = 'kipf_propagate'
+       call set_operation(c, 'kipf_propagate')
        c%left_operand => canonical(vertex_features)
     end if
   end function kipf_propagate
@@ -154,7 +154,7 @@ contains
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'reverse_kipf_propagate'
+       call set_operation(c, 'reverse_kipf_propagate')
        c%left_operand => canonical(a)
     end if
   end function reverse_kipf_propagate

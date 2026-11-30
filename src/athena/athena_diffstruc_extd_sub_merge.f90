@@ -48,7 +48,7 @@ contains
     if(tsource%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = tsource%is_forward
-       output%operation = 'merge_over_channels'
+       call set_operation(output, 'merge_over_channels')
        output%left_operand => canonical(tsource)
     end if
 
