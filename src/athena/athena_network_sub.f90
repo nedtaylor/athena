@@ -22,7 +22,6 @@ submodule(athena__network) athena__network_submodule
   use athena__concat_layer, only: concat_layer_type
   use athena__input_layer,   only: input_layer_type
   use athena__msgpass_layer, only: msgpass_layer_type
-  use athena__recurrent_layer, only: recurrent_layer_type
   use athena__block_layer, only: block_layer_type
 
 ! #ifdef _OPENMP
@@ -2014,11 +2013,9 @@ contains
     integer :: l
     !! Loop index
 
+    if(.not.allocated(this%model)) return
     do l = 1, size(this%model, dim = 1)
-       select type( layer => this%model(l)%layer )
-       class is(recurrent_layer_type)
-          call layer%reset_state()
-       end select
+       if(allocated(this%model(l)%layer)) call this%model(l)%layer%reset_state()
     end do
 
   end subroutine reset_state
