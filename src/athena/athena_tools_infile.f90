@@ -6,12 +6,13 @@ module athena__tools_infile
   !! Code copied from ARTEMIS with permission of the authors
   !! Ned Thaddeus Taylor and Francis Huw Davies
   !! https://github.com/ExeQuantCode/ARTEMIS
-  use coreutils, only: real32, grep, icount, stop_program
+  use coreutils, only: real32, grep, icount, stop_program, to_lower
   implicit none
 
 
   private
 
+  public :: parse_operator_string, operator_string
   public :: get_val
   public :: assign_val, assign_vec, allocate_and_assign_vec
   public :: getline, rm_comments
@@ -36,6 +37,65 @@ module athena__tools_infile
 
 
 contains
+
+!###############################################################################
+  pure function parse_operator_string(value) result(operator_id)
+    !! Parse integer or symbolic operator text into an internal operator ID
+    implicit none
+
+    ! Arguments
+    character(*), intent(in) :: value
+    integer :: operator_id
+
+    ! Local variables
+    character(len=16) :: text
+
+    text = to_lower(trim(adjustl(value)))
+    select case(trim(text))
+    case("1", "||", "concat", "concatenate", "append")
+       operator_id = 1
+    case("2", "+", "add")
+       operator_id = 2
+    case("3", "*", "x", "mul", "multiply")
+       operator_id = 3
+    case("-1", "", "none")
+       operator_id = 1
+    case default
+       operator_id = 0
+    end select
+  end function parse_operator_string
+!###############################################################################
+
+
+!###############################################################################
+  function operator_string(operator_id) result(text)
+    !! Format an internal operator ID as its symbolic text
+    implicit none
+
+    ! Arguments
+    integer, intent(in) :: operator_id
+
+    ! Local variables
+    character(len=2) :: text
+
+    select case(operator_id)
+    case(1)
+       text = '||'
+    case(2)
+       text = '+ '
+    case(3)
+       text = '* '
+    case default
+       text = '-1'
+    end select
+  end function operator_string
+!###############################################################################
+
+
+!##############################################################################!
+! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
+!##############################################################################!
+
 
 !###############################################################################
   function get_val(buffer, fs) result(output)

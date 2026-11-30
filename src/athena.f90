@@ -41,6 +41,7 @@ module athena
        adagrad_optimiser_type, &
        adam_optimiser_type
   use athena__loss, only: &
+       release_loss, &
        base_loss_type, &
        bce_loss_type, &
        cce_loss_type, &

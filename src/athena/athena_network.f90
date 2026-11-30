@@ -148,6 +148,8 @@ module athena__network
 
      procedure, pass(this) :: layer_from_id
      !! Get the layer of the network from its ID
+     procedure, pass(this), private :: leaf_layer_id
+     !! Resolve a leaf position to its stable layer ID
 
      procedure, pass(this) :: train
      !! Train the network
@@ -226,6 +228,14 @@ module athena__network
 
      procedure, pass(this) :: nullify_graph
      !! Nullify graph data in the network to free memory
+     procedure, pass(this), private :: discard_forward_history
+     !! Discard forward pass history to free memory
+     procedure, pass(this), private :: release_batch_input
+     !! Release the batch input records to free memory
+     procedure, pass(this), private :: release_runtime_data
+     !! Release runtime arrays and temporary forward state held by a network
+     procedure, pass(this), private :: release_owned_params
+     !! Release parameter nodes cloned into this network by network%copy
 
      procedure, pass(this) :: post_epoch_hook
      !! Called after each training epoch; override in derived types for custom
@@ -551,6 +561,15 @@ module athena__network
        !! Layer pointer
      end function layer_from_id
 
+     pure module function leaf_layer_id(this, index) result(layer_id)
+       !! Resolve a leaf position to its stable layer ID
+       class(network_type), intent(in) :: this
+       !! Instance of the network
+       integer, intent(in) :: index
+       !! Leaf position
+       integer :: layer_id
+       !! Stable layer ID
+     end function leaf_layer_id
 
      !! Interface for training the network
      module subroutine train( &
@@ -883,6 +902,30 @@ module athena__network
        class(network_type), intent(inout) :: this
        !! Instance of the network
      end subroutine nullify_graph
+
+     module subroutine discard_forward_history(this)
+       !! Release the forward expression trees held by layer outputs
+       class(network_type), intent(inout) :: this
+       !! Instance of the network
+     end subroutine discard_forward_history
+
+     module subroutine release_batch_input(this)
+       !! Release the batch input records to free memory
+       class(network_type), intent(inout) :: this
+       !! Instance of the network
+     end subroutine release_batch_input
+
+     module subroutine release_runtime_data(this)
+       !! Release runtime arrays and temporary forward state held by a network
+       class(network_type), intent(inout) :: this
+       !! Instance of the network
+     end subroutine release_runtime_data
+
+     module subroutine release_owned_params(this)
+       !! Release parameter nodes cloned into this network by network%copy
+       class(network_type), intent(inout) :: this
+       !! Instance of the network
+     end subroutine release_owned_params
 
      module subroutine post_epoch_hook(this, epoch, loss, accuracy)
        !! Hook called after each training epoch.

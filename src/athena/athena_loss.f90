@@ -41,6 +41,7 @@ module athena__loss
 
   private
 
+  public :: release_loss
   public :: base_loss_type
   public :: bce_loss_type
   public :: cce_loss_type
@@ -195,6 +196,26 @@ module athena__loss
 
 
 contains
+
+!###############################################################################
+  module subroutine release_loss(loss)
+    !! Release a loss graph and its root record, recycling the root slot.
+    implicit none
+    type(array_type), pointer, intent(inout) :: loss
+
+    if(associated(loss)) then
+       call loss%release_expression()
+       nullify(loss)
+    end if
+  end subroutine release_loss
+!###############################################################################
+
+
+!##############################################################################!
+! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
+!##############################################################################!
+
+
 !###############################################################################
   module function setup_loss_bce() result(loss)
     !! Set up binary cross entropy loss function
