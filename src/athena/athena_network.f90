@@ -96,9 +96,10 @@ module athena__network
      type(array_type), dimension(:,:), allocatable :: expected_array
      !! Expected output array for the network
      type(array_type), dimension(:,:), allocatable :: batch_input
-     !! Reused input records for real-valued batches
+     !! Append-only input records for real-valued batches, retained while a
+     !! live graph may reference them
      integer :: batch_input_next = 0
-     !! Next batch-input pool slot to use
+     !! Index of the last appended batch-input record
      type(array_type), dimension(:,:), allocatable :: expected_scratch
      !! Reused expected records for loss evaluation
    contains
@@ -230,6 +231,8 @@ module athena__network
      !! Nullify graph data in the network to free memory
      procedure, pass(this), private :: discard_forward_history
      !! Discard forward pass history to free memory
+     procedure, pass(this), private :: discard_output_history
+     !! Discard the expression history held by layer outputs
      procedure, pass(this), private :: release_batch_input
      !! Release the batch input records to free memory
      procedure, pass(this), private :: release_runtime_data
@@ -906,10 +909,16 @@ module athena__network
      end subroutine nullify_graph
 
      module subroutine discard_forward_history(this)
-       !! Release the forward expression trees held by layer outputs
+       !! Discard the forward pass history and release the batch input records
        class(network_type), intent(inout) :: this
        !! Instance of the network
      end subroutine discard_forward_history
+
+     module subroutine discard_output_history(this)
+       !! Release the forward expression trees held by layer outputs
+       class(network_type), intent(inout) :: this
+       !! Instance of the network
+     end subroutine discard_output_history
 
      module subroutine release_batch_input(this)
        !! Release the batch input records to free memory
