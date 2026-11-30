@@ -101,20 +101,116 @@ contains
     integer :: i
     !! Loop index
 
+    call release_runtime_data(this)
+    if(this%owns_params) call release_owned_params(this)
+    if(allocated(this%model)) deallocate(this%model)
+    if(allocated(source%model))then
+       allocate(this%model(size(source%model, dim=1)))
+       do i = 1, size(source%model, dim=1)
+          call clone_layer(this%model(i)%layer, source%model(i)%layer)
+       end do
+       this%owns_params = .true.
+    else
+       this%owns_params = .false.
+    end if
 
-    this%metrics = source%metrics
-    this%model   = source%model
-    this%num_layers = source%num_layers
+    this%name = source%name
+    this%accuracy_val = source%accuracy_val
+    this%loss_val = source%loss_val
     this%batch_size = source%batch_size
-    this%num_params = source%num_params
+    this%epoch = source%epoch
+    this%num_layers = source%num_layers
     this%num_outputs = source%num_outputs
+    this%num_params = source%num_params
+    this%compiled = source%compiled
+    this%use_graph_input = source%use_graph_input
+    this%use_graph_output = source%use_graph_output
+    this%metrics = source%metrics
     this%optimiser = source%optimiser
+    this%loss = source%loss
+    this%loss_method = source%loss_method
+    this%accuracy_method = source%accuracy_method
+    this%get_accuracy => source%get_accuracy
+    this%auto_graph = source%auto_graph
     this%vertex_order = source%vertex_order
     this%root_vertices = source%root_vertices
     this%leaf_vertices = source%leaf_vertices
-    this%loss = source%loss
-    this%get_accuracy => source%get_accuracy
-    this%auto_graph = source%auto_graph
+
+    this%fwd_layer_id = source%fwd_layer_id
+    this%fwd_num_inputs = source%fwd_num_inputs
+    this%fwd_parent_id = source%fwd_parent_id
+    this%fwd_layer_type = source%fwd_layer_type
+    this%param_num_segments = source%param_num_segments
+    this%param_segments = source%param_segments
+
+  contains
+
+    recursive subroutine clone_layer(dst, src)
+      !! Clone one layer, recursing through blocks
+      class(base_layer_type), allocatable, intent(inout) :: dst
+      !! Destination layer
+      class(base_layer_type), intent(in) :: src
+      !! Source layer
+
+      integer :: l, p
+      type(array_type), pointer :: cloned => null()
+
+      if(allocated(dst)) deallocate(dst)
+      allocate(dst, source=src)
+
+      select type(d => dst)
+      class is(block_layer_type)
+         select type(s => src)
+         class is(block_layer_type)
+            if(allocated(d%layers))then
+               if(.not.allocated(s%layers))then
+                  call stop_program( &
+                       "network copy: block source has no layer list" &
+                  )
+                  return
+               end if
+               if(size(d%layers).ne.size(s%layers))then
+                  call stop_program("network copy: block layout mismatch")
+                  return
+               end if
+               do l = 1, size(d%layers)
+                  call clone_layer(d%layers(l)%layer, s%layers(l)%layer)
+               end do
+            end if
+         end select
+      class is(learnable_layer_type)
+         select type(dl => dst)
+         class is(learnable_layer_type)
+            if(allocated(dl%params))then
+               do p = 1, size(dl%params)
+                  if(.not.dl%params(p)%allocated) cycle
+                  if(allocated(dl%params(p)%shape))then
+                     cloned => dl%params(p)%create_result( &
+                          array_shape=[dl%params(p)%shape, &
+                               size(dl%params(p)%val,2)] &
+                     )
+                  else
+                     cloned => dl%params(p)%create_result( &
+                          array_shape=[size(dl%params(p)%val,1), &
+                               size(dl%params(p)%val,2)] &
+                     )
+                  end if
+                  cloned%val = dl%params(p)%val
+                  cloned%temporary_flag = dl%params(p)%temporary_flag
+                  cloned%sample_dependent_flag = &
+                       dl%params(p)%sample_dependent_flag
+                  cloned%rank = dl%params(p)%rank
+                  cloned%size = dl%params(p)%size
+                  if(allocated(dl%params(p)%shape)) &
+                       cloned%shape = dl%params(p)%shape
+                  call cloned%set_requires_grad(dl%params(p)%requires_grad)
+                  call dl%params(p)%assign_shallow(cloned)
+               end do
+            end if
+         end select
+      end select
+
+    end subroutine clone_layer
 
   end subroutine network_copy
 !###############################################################################
@@ -250,6 +346,7 @@ contains
 !###############################################################################
   pure integer function leaf_layer_id(this, index) result(layer_id)
     !! Resolve a leaf position to its stable layer ID
+    implicit none
     class(network_type), intent(in) :: this
     integer, intent(in) :: index
     integer :: layer_id
