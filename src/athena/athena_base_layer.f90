@@ -573,8 +573,6 @@ module athena__base_layer
      !! Number of filters
      integer, allocatable, dimension(:) :: knl, stp, dil
      !! Kernel, stride, and dilation sizes
-     real(real32), pointer :: bias(:) => null()
-     !! Bias pointer
      class(pad_layer_type), allocatable :: pad_layer
      !! Optional preprocess padding layer
      class(array_type), allocatable :: di_padded
