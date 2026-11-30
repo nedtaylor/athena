@@ -207,6 +207,8 @@ module athena__network
      !! Forward pass for generic 2D input
      procedure, pass(this) :: forward_eval
      !! Forward pass and return pointer to output (only works for single output layer models)
+     procedure, pass(this) :: forward_eval_multi
+     !! Forward pass and return pointers to all leaf outputs
      procedure, pass(this) :: accuracy_eval
      !! Get the accuracy for the output
      procedure, pass(this) :: loss_eval
