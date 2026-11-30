@@ -47,6 +47,8 @@ module athena__base_layer
      !! Rank of output data
      logical :: inference = .false.
      !! Inference mode
+     logical :: serialisable = .true.
+     !! Whether the layer is serialisable (i.e. can be saved to a file)
      logical :: use_graph_input = .false.
      !! Use graph input
      logical :: use_graph_output = .false.
@@ -71,6 +73,8 @@ module athena__base_layer
      !! Set the input shape of the layer
      procedure, pass(this) :: get_num_params => get_num_params_base
      !! Get the number of parameters in the layer
+     procedure, pass(this) :: is_serialisable => is_serialisable_base
+     !! Return whether the layer is serialisable (i.e. can be saved to a file)
      procedure, pass(this) :: print => print_base
      !! Print the layer to a file with additional information
      procedure, pass(this) :: print_to_unit => print_to_unit_base
@@ -108,6 +112,14 @@ module athena__base_layer
   end type base_layer_type
 
   interface
+     pure module function is_serialisable_base(this) result(serialisable)
+       !! Check if the layer is serialisable (i.e. can be saved to a file)
+       class(base_layer_type), intent(in) :: this
+       !! Instance of the layer
+       logical :: serialisable
+       !! Whether the layer is serialisable
+     end function is_serialisable_base
+
      module subroutine print_base(this, file, unit, print_header_footer)
        !! Print the layer to a file with additional information
        class(base_layer_type), intent(in) :: this
