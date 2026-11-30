@@ -44,6 +44,10 @@ module athena__network
      !! Number of outputs
      integer :: num_params = 0
      !! Number of parameters
+     logical :: compiled = .false.
+     !! Boolean flag for whether the network is compiled
+     logical :: owns_params = .false.
+     !! Boolean flag for whether the network owns its parameters
      logical :: use_graph_input = .false.
      !! Boolean flag for graph input
      logical :: use_graph_output = .false.
@@ -110,8 +114,12 @@ module athena__network
      !! Read optimiser settings from a file
      procedure, pass(this) :: build_from_onnx
      !! Build network from ONNX nodes and initialisers
-     procedure, pass(this) :: add
-     !! Add a layer to the network
+     procedure, pass(this) :: add_layer
+     !! Add a base layer to the network
+     procedure, pass(this) :: add_container
+     !! Add a container layer to the network
+     generic :: add => add_layer, add_container
+     !! Add a layer or container layer to the network
      procedure, pass(this) :: reset
      !! Reset the network
      procedure, pass(this) :: compile
@@ -374,9 +382,9 @@ module athena__network
        !! Verbosity level
      end subroutine build_from_onnx
 
-     !! Interface for adding a layer to the network
-     module subroutine add(this, layer, input_list, output_list, operator)
-       !! Add a layer to the network
+     !! Interface for adding a base layer to the network
+     module subroutine add_layer(this, layer, input_list, output_list, operator)
+       !! Add a base layer to the network
        class(network_type), intent(inout) :: this
        !! Instance of the network
        class(base_layer_type), intent(in) :: layer
@@ -385,7 +393,22 @@ module athena__network
        !! Input and output list
        class(*), optional, intent(in) :: operator
        !! Operator
-     end subroutine add
+     end subroutine add_layer
+
+     !! Interface for adding a container layer to the network
+     module subroutine add_container( &
+          this, container, input_list, output_list, operator &
+     )
+       !! Add a container layer to the network
+       class(network_type), intent(inout) :: this
+       !! Instance of the network
+       type(container_layer_type), intent(in) :: container
+       !! Container layer to add
+       integer, dimension(:), intent(in), optional :: input_list, output_list
+       !! Input and output list
+       class(*), optional, intent(in) :: operator
+       !! Operator
+     end subroutine add_container
 
      !! Interface for resetting the network
      module subroutine reset(this)
