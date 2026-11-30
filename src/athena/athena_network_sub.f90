@@ -249,6 +249,75 @@ contains
 
 
 
+!##############################################################################!
+! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
+!##############################################################################!
+
+
+!###############################################################################
+  integer function parse_operator_string(value) result(operator_id)
+    !! Parse integer or symbolic operator text into an internal operator ID
+    character(*), intent(in) :: value
+    character(len=16) :: text
+
+    text = to_lower(trim(adjustl(value)))
+    select case(trim(text))
+    case("1", "||", "concat", "concatenate", "append")
+       operator_id = 1
+    case("2", "+", "add")
+       operator_id = 2
+    case("3", "*", "x", "mul", "multiply")
+       operator_id = 3
+    case("-1", "", "none")
+       operator_id = 1
+    case default
+       operator_id = 0
+    end select
+  end function parse_operator_string
+!###############################################################################
+
+
+!###############################################################################
+  function operator_string(operator_id) result(text)
+    !! Format an internal operator ID as its symbolic text
+    integer, intent(in) :: operator_id
+    character(len=2) :: text
+
+    select case(operator_id)
+    case(1)
+       text = '||'
+    case(2)
+       text = '+ '
+    case(3)
+       text = '* '
+    case default
+       text = '-1'
+    end select
+  end function operator_string
+!###############################################################################
+
+
+!###############################################################################
+  function format_id_list(ids) result(text)
+    !! Format a list of layer IDs as "[ id id ]" (or "[]" when empty)
+    integer, dimension(:), intent(in) :: ids
+    character(len=256) :: text
+    character(len=32) :: tmp
+    integer :: i
+
+    if(size(ids).eq.0)then
+       text = '[]'
+       return
+    end if
+    text = '['
+    do i = 1, size(ids)
+       write(tmp,'(1X,I0)') ids(i)
+       text = trim(text)//trim(tmp)
+    end do
+    text = trim(text)//' ]'
+  end function format_id_list
+!###############################################################################
+
 
 !##############################################################################!
 ! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
@@ -269,15 +338,33 @@ contains
     !! File to print the network to
 
     ! Local variables
-    integer :: l, v, e, vertex_index, unit
+    integer :: l, e, unit
     !! Loop index
     integer :: operator_in, operator_out
     !! Operators for the layer
-    character(3) :: operator_str
-    !! String to store the operator
-    character(256) :: suffix, fmt
-    !! Suffix for the layer
+    character(2) :: op_in_str, op_out_str
+    !! Symbolic operators
+    character(256) :: in_str, out_str, err_msg
+    !! Formatted navigation lists and error message
     integer, dimension(:), allocatable :: input_list, output_list
+
+    ! Refuse lossy serialisation before opening the destination file.
+    if(allocated(this%model))then
+       do l = 1, size(this%model, dim=1)
+          if(.not.allocated(this%model(l)%layer))then
+             write(err_msg,'("network print: layer ",I0," is not allocated")') l
+             call stop_program(trim(err_msg))
+             return
+          end if
+          if(.not.this%model(l)%layer%is_serialisable())then
+             write(err_msg,'("network print: layer ",I0," (",A,") &
+                  &is not serialisable; custom/residual blocks have no &
+                  &text reader")') l, trim(this%model(l)%layer%name)
+             call stop_program(trim(err_msg))
+             return
+          end if
+       end do
+    end if
 
     open(newunit=unit,file=file,status='replace')
 
@@ -301,8 +388,7 @@ contains
     end if
     write(unit,'("END NETWORK_SETTINGS")')
 
-    do v = 1, size(this%vertex_order,dim=1), 1
-       l = this%vertex_order(v)
+    do l = 1, size(this%model, dim=1)
        operator_in = -1
        operator_out = -1
        allocate(input_list(0), output_list(0))
@@ -313,52 +399,30 @@ contains
                 write(0,*) "  using operator ", this%auto_graph%edge(e)%id
              end if
              operator_in = this%auto_graph%edge(e)%id
-             vertex_index = &
-                  findloc( this%vertex_order, this%auto_graph%edge(e)%index(1), 1 )
-             input_list = [ input_list, vertex_index ]
+             input_list = [ input_list, &
+                  this%auto_graph%vertex(this%auto_graph%edge(e)%index(1))%id ]
           end if
           if(this%auto_graph%edge(e)%index(1).eq.l)then
              if(operator_out.gt.0.and.this%auto_graph%edge(e)%id.ne.operator_out)then
                 write(0,*) "WARNING: multiple operators for layer ", l
                 write(0,*) "  using operator ", this%auto_graph%edge(e)%id
              end if
-             operator_in = this%auto_graph%edge(e)%id
-             vertex_index = &
-                  findloc( this%vertex_order, this%auto_graph%edge(e)%index(2), 1 )
-             output_list = [ output_list, vertex_index ]
+             operator_out = this%auto_graph%edge(e)%id
+             output_list = [ output_list, &
+                  this%auto_graph%vertex( &
+                       abs(this%auto_graph%edge(e)%index(2)) &
+                  )%id ]
           end if
        end do
 
-       suffix = ""
-       select case(operator_in)
-       case(1)
-          operator_str = " ||"
-       case(2)
-          operator_str = " +"
-       case(3)
-          operator_str = " *"
-       end select
-       ! get size of input_list and make the formatted string
-       if(size(input_list).eq.0)then
-          write(suffix,'(A," []")') trim(operator_str)
-       else
-          write(fmt,'("(A,A,"" ["",",I0,"(1X,I0),"" ]"")")') size(input_list)
-          write(suffix,fmt) trim(suffix), operator_str, input_list
-       end if
-       ! select case(operator_out)
-       ! case(1)
-       !    operator_str = " ||"
-       ! case(2)
-       !    operator_str = " +"
-       ! case(3)
-       !    operator_str = " *"
-       ! end select
-       ! if(size(output_list).gt.0)then
-       !    write(fmt,'("(A,A,"" ["",",I0,"(1X,I0),"" ]"")")') size(output_list)
-       !    write(suffix,fmt) trim(suffix), operator_str, output_list
-       ! end if
+       op_in_str = operator_string(operator_in)
+       op_out_str = operator_string(operator_out)
+       in_str = format_id_list(input_list)
+       out_str = format_id_list(output_list)
+       write(unit,'(A,1X,A,1X,A,1X,A,1X,A)') &
+            to_upper(trim(this%model(l)%layer%name)), &
+            trim(op_in_str), trim(in_str), trim(op_out_str), trim(out_str)
 
-       write(unit,'(A,A)') to_upper(trim(this%model(l)%layer%name)), trim(suffix)
        call this%model(l)%layer%print(unit=unit, print_header_footer=.false.)
 
        write(unit,'("END ",A)') to_upper(trim(this%model(l)%layer%name))
@@ -382,9 +446,15 @@ contains
     character(*), intent(in) :: file
     !! File to read the network from
 
+    ! Local type
+    type :: edge_spec
+       integer, allocatable, dimension(:) :: ids
+       integer :: operator_id = 1
+    end type edge_spec
+
     ! Local variables
-    integer :: i, unit, stat, itmp1
-    !! Loop index
+    integer :: i, unit, stat, itmp1, num_cards
+    !! Loop index and counters
     integer, dimension(:), allocatable :: input_list, output_list
     !!! List of input and output layers
     character(256) :: buffer, err_msg, input_str, output_str
@@ -395,16 +465,27 @@ contains
     !! Operator for the layer
     integer :: layer_index
     !! Index of the layer in the list of layer types
-
+    integer :: in_op, out_op, source_pos, target_pos
+    !! Parsed operators and vertex positions
+    integer, dimension(0) :: empty_input
+    !! Present-but-empty input list to suppress automatic sequential edges
+    logical :: use_output_edges
+    !! Whether the file carries outgoing navigation
+    type(edge_spec), allocatable, dimension(:) :: input_specs, output_specs
+    !! Buffered navigation lists per card
+    type(edge_spec), allocatable, dimension(:) :: grown
 
     if(.not.allocated(list_of_layer_types))then
        call allocate_list_of_layer_types()
     end if
 
+    call this%reset()
+    this%compiled = .false.
+    allocate(input_specs(0), output_specs(0))
+    num_cards = 0
+
     open(newunit=unit,file=file,action='read')
-    i = 0
     card_loop: do
-       i = i + 1
        read(unit,'(A)',iostat=stat) buffer
        if(stat.lt.0)then
           exit card_loop
@@ -437,9 +518,9 @@ contains
                trim(adjustl(input_str(scan(input_str,'[')+1:scan(input_str,']')-1)))
           itmp1 = icount(input_str)
           allocate(input_list(itmp1))
-          read(input_str,*) input_list
+          if(itmp1.gt.0) read(input_str,*) input_list
        else
-          allocate(input_list, source = [-1])
+          allocate(input_list(0))
        end if
        buffer = trim(adjustl(buffer(scan(buffer,']')+1:)))
        operator_out = trim(adjustl(buffer(1:scan(buffer,' ')-1)))
@@ -450,10 +531,20 @@ contains
                trim(adjustl(output_str(scan(output_str,'[')+1:scan(output_str,']')-1)))
           itmp1 = icount(output_str)
           allocate(output_list(itmp1))
-          read(output_str,*) output_list
+          if(itmp1.gt.0) read(output_str,*) output_list
        else
           allocate(output_list(0))
        end if
+
+       in_op = parse_operator_string(operator_in)
+       out_op = parse_operator_string(operator_out)
+       if(in_op.eq.0 .or. out_op.eq.0)then
+          write(err_msg,'("invalid operator in card ''",A,"''")') &
+               trim(adjustl(name))
+          call stop_program(err_msg)
+          return
+       end if
+
        name = trim(adjustl(to_lower(name)))
        layer_index = &
             findloc( &
@@ -462,19 +553,98 @@ contains
                  dim = 1 &
             )
        if(layer_index.eq.0)then
-          write(err_msg,'("unrecognised card ''",A)') trim(adjustl(buffer))
+          write(err_msg,'("unrecognised card ''",A)') trim(adjustl(name))
           call stop_program(err_msg)
           return
        end if
+
        call this%add( &
             list_of_layer_types(layer_index)%read_ptr(unit), &
-            input_list = input_list, &
-            operator = operator_in &
+            input_list = empty_input &
        )
+       num_cards = num_cards + 1
+       allocate(grown(num_cards))
+       if(num_cards.gt.1)then
+          grown(1:num_cards-1) = input_specs
+       end if
+       grown(num_cards)%ids = input_list
+       grown(num_cards)%operator_id = in_op
+       call move_alloc(grown, input_specs)
+       allocate(grown(num_cards))
+       if(num_cards.gt.1)then
+          grown(1:num_cards-1) = output_specs
+       end if
+       grown(num_cards)%ids = output_list
+       grown(num_cards)%operator_id = out_op
+       call move_alloc(grown, output_specs)
+
        if(allocated(input_list)) deallocate(input_list)
        if(allocated(output_list)) deallocate(output_list)
     end do card_loop
     close(unit)
+
+    if(num_cards.eq.0) return
+    if(num_cards.ne.this%num_layers)then
+       call stop_program("network read: card count does not match layer count")
+       return
+    end if
+
+    use_output_edges = .false.
+    do i = 1, num_cards
+       if(size(output_specs(i)%ids).gt.0)then
+          use_output_edges = .true.
+          exit
+       end if
+    end do
+
+    if(use_output_edges)then
+       do i = 1, num_cards
+          source_pos = findloc( &
+               [this%auto_graph%vertex(:)%id], i, 1 &
+          )
+          if(source_pos.eq.0)then
+             call stop_program("network read: missing source vertex")
+             return
+          end if
+          do itmp1 = 1, size(output_specs(i)%ids)
+             target_pos = findloc( &
+                  [this%auto_graph%vertex(:)%id], output_specs(i)%ids(itmp1), 1 &
+             )
+             if(target_pos.eq.0)then
+                write(err_msg,'("network read: output vertex id ",I0, &
+                     &" does not exist")') output_specs(i)%ids(itmp1)
+                call stop_program(err_msg)
+                return
+             end if
+             call this%auto_graph%add_edge( &
+                  index = [source_pos, -target_pos], &
+                  feature = [1._real32], &
+                  id = output_specs(i)%operator_id, &
+                  update_adjacency = .true. &
+             )
+          end do
+       end do
+    else
+       do i = 1, num_cards
+          do itmp1 = 1, size(input_specs(i)%ids)
+             source_pos = findloc( &
+                  [this%auto_graph%vertex(:)%id], input_specs(i)%ids(itmp1), 1 &
+             )
+             if(source_pos.eq.0)then
+                write(err_msg,'("network read: input vertex id ",I0, &
+                     &" does not exist")') input_specs(i)%ids(itmp1)
+                call stop_program(err_msg)
+                return
+             end if
+             call this%auto_graph%add_edge( &
+                  index = [source_pos, -i], &
+                  feature = [1._real32], &
+                  id = input_specs(i)%operator_id, &
+                  update_adjacency = .true. &
+             )
+          end do
+       end do
+    end if
 
   end subroutine read
 !###############################################################################
@@ -785,8 +955,8 @@ contains
 
 
 !###############################################################################
-  module subroutine add(this, layer, input_list, output_list, operator)
-    !! Add a layer to the network
+  module subroutine add_layer(this, layer, input_list, output_list, operator)
+    !! Add a base layer to the network
     implicit none
 
     ! Arguments
@@ -802,8 +972,8 @@ contains
     !! Operator to use to connect the layers
 
     ! Local variables
-    integer :: i, vertex_index
-    !! Loop index
+    integer :: i, vertex_index, future_vertices
+    !! Loop index and vertex counts
     integer :: operator_
     !! Operator to use to connect the layers
     character(256) :: err_msg
@@ -813,43 +983,96 @@ contains
     type(container_layer_type), allocatable, dimension(:) :: model
     !! Model to add the layer to
 
-
-
-    if(.not.allocated(this%model))then
-       this%model = [container_layer_type()]
-       this%num_layers = 1
-    else
-       allocate(model(size(this%model,dim=1)+1))
-       do i = 1, size(this%model,dim=1)
-          allocate(model(i)%layer, source=this%model(i)%layer)
-       end do
-       call move_alloc(model, this%model)
-       this%num_layers = this%num_layers + 1
+    if(this%compiled)then
+       call stop_program( &
+            "network add: cannot add layers after the network has been compiled" &
+       )
+       return
     end if
-    allocate(this%model(size(this%model,dim=1))%layer, source=layer)
-    this%model(size(this%model,dim=1))%layer%id = this%num_layers
 
-
+    ! Parse and validate the operator before mutating any state.
     operator_ = 1
     if(present(operator))then
        select type(operator)
        type is(integer)
           operator_ = operator
        type is(character(*))
-          select case(trim(to_lower(operator)))
-          case("||", "concat", "concatenate", "append")
-             operator_ = 1
-          case("+", "add")
-             operator_ = 2
-          case("*", "x", "mul", "multiply")
-             operator_ = 3
-          end select
+          operator_ = parse_operator_string(operator)
        end select
     end if
     if(operator_.gt.2.or.operator_.lt.1)then
        call stop_program("invalid operator")
        return
     end if
+
+    future_vertices = this%auto_graph%num_vertices + 1
+
+    ! Validate all incoming and outgoing IDs before mutating the model/graph.
+    if(present(input_list))then
+       do i = 1, size(input_list)
+          if(input_list(i).eq.0) cycle
+          if(input_list(i).gt.0)then
+             vertex_index = 0
+             if(allocated(this%auto_graph%vertex))then
+                vertex_index = findloc( &
+                     [this%auto_graph%vertex(:)%id], input_list(i), 1 &
+                )
+             end if
+             if(vertex_index.eq.0)then
+                write(err_msg,'("input vertex id ",I0," does not exist")') &
+                     input_list(i)
+                call stop_program(err_msg)
+                return
+             end if
+          else
+             if(input_list(i).lt.1-future_vertices .or. input_list(i).gt.-1)then
+                write(err_msg, &
+                     '("input vertex index ",I0," out of range (",I0,":",I0,")")' &
+                ) input_list(i), 1-future_vertices, future_vertices-1
+                call stop_program(err_msg)
+                return
+             end if
+          end if
+       end do
+    end if
+    if(present(output_list))then
+       do i = 1, size(output_list)
+          if(output_list(i).le.0)then
+             write(err_msg,'("output vertex id ",I0," is not valid")') &
+                  output_list(i)
+             call stop_program(err_msg)
+             return
+          end if
+          vertex_index = 0
+          if(allocated(this%auto_graph%vertex))then
+             vertex_index = findloc( &
+                  [this%auto_graph%vertex(:)%id], output_list(i), 1 &
+             )
+          end if
+          if(vertex_index.eq.0)then
+             write(err_msg,'("output vertex id ",I0," does not exist")') &
+                  output_list(i)
+             call stop_program(err_msg)
+             return
+          end if
+       end do
+    end if
+
+    if(.not.allocated(this%model))then
+       allocate(this%model(1))
+       this%num_layers = 1
+    else
+       allocate(model(size(this%model,dim=1)+1))
+       do i = 1, size(this%model,dim=1)
+          if(allocated(this%model(i)%layer))then
+             call move_alloc(this%model(i)%layer, model(i)%layer)
+          end if
+       end do
+       call move_alloc(model, this%model)
+       this%num_layers = this%num_layers + 1
+    end if
+    allocate(this%model(size(this%model,dim=1))%layer, source=layer)
+    this%model(size(this%model,dim=1))%layer%id = this%num_layers
 
     ! edge_index(1) = index of the previous layer
     ! abs(edge_index(2)) = index of the current layer
@@ -886,6 +1109,12 @@ contains
                   [this%auto_graph%vertex(:)%id], &
                   input_list(i), 1 &
              )
+             if(vertex_index.eq.0)then
+                write(err_msg,'("input vertex id ",I0," does not exist")') &
+                     input_list(i)
+                call stop_program(err_msg)
+                return
+             end if
           end if
           vertex_indices = [ vertex_index, -this%auto_graph%num_vertices ]
           call this%auto_graph%add_edge( &
@@ -910,10 +1139,22 @@ contains
 
     if(present(output_list))then
        do i = 1, size(output_list), 1
+          if(output_list(i).le.0)then
+             write(err_msg,'("output vertex index ",I0," is not valid")') &
+                  output_list(i)
+             call stop_program(err_msg)
+             return
+          end if
           vertex_index = findloc( &
                [this%auto_graph%vertex(:)%id], &
                output_list(i), 1 &
           )
+          if(vertex_index.eq.0)then
+             write(err_msg,'("output vertex id ",I0," does not exist")') &
+                  output_list(i)
+             call stop_program(err_msg)
+             return
+          end if
           vertex_indices = [ this%auto_graph%num_vertices, -vertex_index ]
           call this%auto_graph%add_edge( &
                index = vertex_indices, &
@@ -924,7 +1165,40 @@ contains
        end do
     end if
 
-  end subroutine add
+  end subroutine add_layer
+!###############################################################################
+
+
+!###############################################################################
+  module subroutine add_container( &
+       this, container, input_list, output_list, operator &
+  )
+    !! Add a container layer to the network
+    implicit none
+
+    ! Arguments
+    class(network_type), intent(inout) :: this
+    !! Instance of network
+    type(container_layer_type), intent(in) :: container
+    !! Container layer to add
+    integer, dimension(:), optional, intent(in) :: input_list
+    !! List of input layers
+    integer, dimension(:), optional, intent(in) :: output_list
+    !! List of output layers
+    class(*), optional, intent(in) :: operator
+    !! Operator to use to connect the layers
+
+    if(.not.allocated(container%layer))then
+       call stop_program("network add_container: container layer is not allocated")
+       return
+    end if
+
+    call this%add_layer( &
+         container%layer, input_list=input_list, &
+         output_list=output_list, operator=operator &
+    )
+
+  end subroutine add_container
 !###############################################################################
 
 
@@ -1235,12 +1509,25 @@ contains
     class(network_type), intent(inout) :: this
     !! Instance of network
 
+    call release_runtime_data(this)
+    ! Parameter nodes are released only when this network owns cloned copies
+    ! (see network%copy). network%add copies layer handles from the caller, so
+    ! those records may still be in use outside the network and are left alone.
+    if(this%owns_params) call release_owned_params(this)
+
     this%epoch = 0
     this%accuracy_val = 0._real32
     this%loss_val = huge(1._real32)
     this%batch_size = 0
     this%num_layers = 0
     this%num_outputs = 0
+    this%num_params = 0
+    this%compiled = .false.
+    this%use_graph_input = .false.
+    this%use_graph_output = .false.
+    if(allocated(this%name)) deallocate(this%name)
+    if(allocated(this%loss_method)) deallocate(this%loss_method)
+    if(allocated(this%accuracy_method)) deallocate(this%accuracy_method)
     if(allocated(this%optimiser)) deallocate(this%optimiser)
     call this%set_metrics(["loss"])
     if(allocated(this%model)) deallocate(this%model)
@@ -1250,6 +1537,13 @@ contains
     if(allocated(this%vertex_order)) deallocate(this%vertex_order)
     if(allocated(this%leaf_vertices)) deallocate(this%leaf_vertices)
     if(allocated(this%root_vertices)) deallocate(this%root_vertices)
+    if(allocated(this%fwd_layer_id)) deallocate(this%fwd_layer_id)
+    if(allocated(this%fwd_num_inputs)) deallocate(this%fwd_num_inputs)
+    if(allocated(this%fwd_parent_id)) deallocate(this%fwd_parent_id)
+    if(allocated(this%fwd_layer_type)) deallocate(this%fwd_layer_type)
+    if(allocated(this%param_segments)) deallocate(this%param_segments)
+    this%param_num_segments = 0
+
     this%auto_graph = graph_type(directed=.true.)
 
   end subroutine reset
@@ -1312,6 +1606,9 @@ contains
     !---------------------------------------------------------------------------
     if(present(verbose)) verbose_ = verbose
     if(present(check_shapes)) check_shapes_ = check_shapes
+
+    ! Compilation rebuilds derived navigation and may add helper layers.
+    this%compiled = .false.
 
 
     !---------------------------------------------------------------------------
@@ -1804,6 +2101,7 @@ contains
     ! Set batch size, if provided
     !---------------------------------------------------------------------------
     if(present(batch_size)) this%batch_size = batch_size
+    this%compiled = .true.
 
   end subroutine compile
 !-------------------------------------------------------------------------------
@@ -2026,6 +2324,11 @@ contains
 !###############################################################################
   module subroutine set_training_mode(this, mode_store, layer_indices)
     !! Put the network in training mode.
+    !!
+    !! `mode_store`, when supplied, is a flat array over every layer in the
+    !! network, including layers nested inside blocks, in depth-first order.
+    !! `layer_indices`, when supplied, selects top-level layers (and therefore
+    !! their nested subtrees) to change; other layers keep their mode.
     implicit none
 
     ! Arguments
@@ -2034,31 +2337,39 @@ contains
     logical, dimension(:), allocatable, intent(out), optional :: mode_store
     !! Optional array to store the training mode of each layer
     integer, dimension(:), intent(in), optional :: layer_indices
-    !! Optional array of layer indices to set to training mode.
-    !! If not provided, all layers will be set to training mode.
+    !! Optional array of top-level layer indices to set to training mode.
 
     ! Local variables
-    integer :: l
-    !! Loop index
+    integer :: l, total, pos
+    !! Loop index and flat-store positions
+    logical :: apply
+    !! Whether the current top-level subtree is selected
+    logical, dimension(:), allocatable :: mode_store_
+    !! Internal array to store the training mode of each layer
 
-    if(.not.allocated(this%model)) return
-    if(present(mode_store)) allocate(mode_store(this%num_layers))
-    do l = 1, this%num_layers
-       if(present(mode_store)) mode_store(l) = this%model(l)%layer%inference
-       this%model(l)%layer%inference = .false.
-       if(present(layer_indices))then
-          if(any(layer_indices.eq.l))then
-             this%model(l)%layer%inference = .false.
-          end if
-       else
-          this%model(l)%layer%inference = .false.
-       end if
+    if(.not.allocated(this%model))then
+       if(present(mode_store)) allocate(mode_store(0))
+       return
+    end if
+    total = 0
+    call count_modes(this%model, total)
+    allocate(mode_store_(total))
+    pos = 0
+    do l = 1, size(this%model, dim=1)
+       apply = .true.
+       if(present(layer_indices)) apply = any(layer_indices.eq.l)
+       if(allocated(this%model(l)%layer)) &
+            call apply_mode(this%model(l)%layer, .false., apply, pos, mode_store_)
     end do
+    if(present(mode_store)) call move_alloc(mode_store_, mode_store)
 
   end subroutine set_training_mode
 !-------------------------------------------------------------------------------
   module subroutine set_inference_mode(this, mode_store, layer_indices)
     !! Put the network in inference mode.
+    !!
+    !! `mode_store` has the same flat, depth-first semantics as
+    !! `set_training_mode`; `layer_indices` selects top-level subtrees.
     implicit none
 
     ! Arguments
@@ -2067,30 +2378,39 @@ contains
     logical, dimension(:), allocatable, intent(out), optional :: mode_store
     !! Optional array to store the training mode of each layer
     integer, dimension(:), intent(in), optional :: layer_indices
-    !! Optional array of layer indices to set to inference mode.
-    !! If not provided, all layers will be set to inference mode.
+    !! Optional array of top-level layer indices to set to inference mode.
 
     ! Local variables
-    integer :: l
-    !! Loop index
+    integer :: l, total, pos
+    !! Loop index and flat-store positions
+    logical :: apply
+    !! Whether the current top-level subtree is selected
+    logical, dimension(:), allocatable :: mode_store_
+    !! Internal array to store the training mode of each layer
 
-    if(.not.allocated(this%model)) return
-    if(present(mode_store)) allocate(mode_store(this%num_layers))
-    do l = 1, this%num_layers
-       if(present(mode_store)) mode_store(l) = this%model(l)%layer%inference
-       if(present(layer_indices))then
-          if(any(layer_indices.eq.l))then
-             this%model(l)%layer%inference = .true.
-          end if
-       else
-          this%model(l)%layer%inference = .true.
-       end if
+    if(.not.allocated(this%model))then
+       if(present(mode_store)) allocate(mode_store(0))
+       return
+    end if
+    total = 0
+    call count_modes(this%model, total)
+    allocate(mode_store_(total))
+    pos = 0
+    do l = 1, size(this%model, dim=1)
+       apply = .true.
+       if(present(layer_indices)) apply = any(layer_indices.eq.l)
+       if(allocated(this%model(l)%layer)) &
+            call apply_mode(this%model(l)%layer, .true., apply, pos, mode_store_)
     end do
+    if(present(mode_store)) call move_alloc(mode_store_, mode_store)
 
   end subroutine set_inference_mode
 !-------------------------------------------------------------------------------
   module subroutine restore_mode(this, mode_store)
-    !! Restore the training/inference mode of each layer from a stored array.
+    !! Restore the training/inference mode of all layers from a stored array.
+    !!
+    !! `mode_store` must use the flat, depth-first layout produced by
+    !! `set_training_mode`/`set_inference_mode`.
     implicit none
 
     ! Arguments
@@ -2101,19 +2421,85 @@ contains
     !! .true. = inference, .false. = training
 
     ! Local variables
-    integer :: l
-    !! Loop index
+    integer :: total, pos
+    !! Number of stored layers and traversal position
 
-    if(.not.allocated(this%model)) return
-    if(size(mode_store) .ne. this%num_layers)then
+    if(.not.allocated(this%model))then
+       if(size(mode_store).ne.0)then
+          call stop_program("mode_store size does not match number of layers")
+       end if
+       return
+    end if
+    total = 0
+    call count_modes(this%model, total)
+    if(size(mode_store) .ne. total)then
        call stop_program("mode_store size does not match number of layers")
        return
     end if
-    do l = 1, this%num_layers
-       this%model(l)%layer%inference = mode_store(l)
-    end do
+    pos = 0
+    call apply_mode_store(this%model, pos, mode_store)
 
   end subroutine restore_mode
+!-------------------------------------------------------------------------------
+  recursive subroutine count_modes(container, n)
+    implicit none
+    type(container_layer_type), dimension(:), intent(in) :: container
+    integer, intent(inout) :: n
+    integer :: i
+
+    do i = 1, size(container)
+       if(.not.allocated(container(i)%layer)) cycle
+       n = n + 1
+       select type(layer => container(i)%layer)
+       class is(block_layer_type)
+          if(allocated(layer%layers)) call count_modes(layer%layers, n)
+       end select
+    end do
+  end subroutine count_modes
+!-------------------------------------------------------------------------------
+  recursive subroutine apply_mode(layer, set_inference, apply_here, p, mode_store)
+    implicit none
+    class(base_layer_type), intent(inout) :: layer
+    logical, intent(in) :: set_inference
+    logical, intent(in) :: apply_here
+    integer, intent(inout) :: p
+    logical, dimension(:), intent(inout) :: mode_store
+    integer :: i
+
+    p = p + 1
+    mode_store(p) = layer%inference
+    if(apply_here) layer%inference = set_inference
+    select type(layer)
+    class is(block_layer_type)
+       if(allocated(layer%layers))then
+          do i = 1, size(layer%layers)
+             if(allocated(layer%layers(i)%layer))then
+                call apply_mode(layer%layers(i)%layer, set_inference, &
+                     apply_here, p, mode_store)
+             end if
+          end do
+       end if
+    end select
+  end subroutine apply_mode
+!-------------------------------------------------------------------------------
+  recursive subroutine apply_mode_store(container, p, mode_store)
+    implicit none
+    type(container_layer_type), dimension(:), intent(inout) :: container
+    integer, intent(inout) :: p
+    logical, dimension(:), intent(in) :: mode_store
+    integer :: i
+
+    do i = 1, size(container)
+       if(.not.allocated(container(i)%layer)) cycle
+       p = p + 1
+       container(i)%layer%inference = mode_store(p)
+       select type(layer => container(i)%layer)
+       class is(block_layer_type)
+          if(allocated(layer%layers)) &
+               call apply_mode_store(layer%layers, p, mode_store)
+       end select
+    end do
+  end subroutine apply_mode_store
 !###############################################################################
 
 
@@ -2865,6 +3251,115 @@ contains
 !###############################################################################
 
 
+!###############################################################################
+  subroutine grow_batch_input(records, needed)
+    !! Grow the batch input record list to hold at least `needed` entries.
+    type(array_type), allocatable, dimension(:,:), intent(inout) :: records
+    integer, intent(in) :: needed
+    type(array_type), allocatable, dimension(:,:) :: grown
+    integer :: n, old_n
+
+    old_n = 0
+    if(allocated(records)) old_n = size(records,1)
+    n = max(needed, max(1, 2 * old_n))
+    allocate(grown(n,1))
+    if(old_n.gt.0) grown(1:old_n,1) = records(1:old_n,1)
+    call move_alloc(grown, records)
+  end subroutine grow_batch_input
+!###############################################################################
+
+!###############################################################################
+  subroutine release_runtime_data(this)
+    !! Release runtime arrays and temporary forward state held by a network
+    class(network_type), intent(inout) :: this
+
+    if(allocated(this%model))then
+       call discard_forward_history(this)
+    else
+       call release_batch_input(this)
+    end if
+
+    if(allocated(this%input_array))then
+       if(this%input_array_owned) call release_array_grid(this%input_array)
+       deallocate(this%input_array)
+    end if
+    this%input_array_owned = .false.
+    if(allocated(this%input_graph)) deallocate(this%input_graph)
+    if(allocated(this%expected_array))then
+       call release_array_grid(this%expected_array)
+       deallocate(this%expected_array)
+    end if
+    if(allocated(this%expected_scratch))then
+       call release_array_grid(this%expected_scratch)
+       deallocate(this%expected_scratch)
+    end if
+
+  end subroutine release_runtime_data
+!###############################################################################
+
+
+!###############################################################################
+  subroutine release_owned_params(this)
+    !! Release parameter nodes cloned into this network by network%copy
+    class(network_type), intent(inout) :: this
+    integer :: l
+
+    if(allocated(this%model))then
+       do l = 1, size(this%model)
+          if(allocated(this%model(l)%layer)) &
+               call release_layer_params(this%model(l)%layer)
+       end do
+    end if
+    this%owns_params = .false.
+
+  end subroutine release_owned_params
+!###############################################################################
+
+
+!###############################################################################
+  recursive subroutine release_layer_params(layer)
+    !! Release clonally-owned parameter nodes of one layer or block subtree
+    class(base_layer_type), intent(inout) :: layer
+    integer :: i
+
+    select type(layer)
+    class is(block_layer_type)
+       if(allocated(layer%layers))then
+          do i = 1, size(layer%layers)
+             if(allocated(layer%layers(i)%layer)) &
+                  call release_layer_params(layer%layers(i)%layer)
+          end do
+       end if
+    class is(learnable_layer_type)
+       if(allocated(layer%params))then
+          do i = 1, size(layer%params)
+             if(.not.layer%params(i)%allocated) cycle
+             if(associated(layer%params(i)%grad)) &
+                  call layer%params(i)%grad%deallocate(recycle=.true.)
+             call layer%params(i)%deallocate(recycle=.true.)
+          end do
+       end if
+    end select
+
+  end subroutine release_layer_params
+!###############################################################################
+
+
+!###############################################################################
+  subroutine release_array_grid(grid)
+    !! Release the context records owned by every handle in a grid
+    type(array_type), dimension(:,:), intent(inout) :: grid
+    integer :: i, j
+
+    do j = 1, size(grid,2)
+       do i = 1, size(grid,1)
+          if(grid(i,j)%allocated) call grid(i,j)%deallocate(recycle=.true.)
+       end do
+    end do
+  end subroutine release_array_grid
+!###############################################################################
+
+
 !##############################################################################!
 ! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
 !##############################################################################!
@@ -3079,31 +3574,28 @@ contains
                 end do
                 cycle
              type is(real(real32))
-                ! Reuse a small pool of context records for real batches instead
-                ! of leaking a fresh input record every step. The pool must hold
-                ! every input a single loss uses (PINN evaluates several inputs
-                ! before nullifying the graph).
-                if(.not. allocated(this%batch_input)) then
-                   allocate(this%batch_input(8,1))
-                   this%batch_input_next = 0
+                ! Grow a list with one input record per root layer. The list is
+                ! released by discard_forward_history at the start of the next
+                ! pass, so a record is never overwritten while a live graph can
+                ! still reference it.
+                if(.not. allocated(this%batch_input)) allocate(this%batch_input(0,1))
+                this%batch_input_next = this%batch_input_next + 1
+                if(this%batch_input_next.gt.size(this%batch_input,1))then
+                   call grow_batch_input(this%batch_input, &
+                        this%batch_input_next)
                 end if
-                this%batch_input_next = mod(this%batch_input_next, &
-                     size(this%batch_input,1)) + 1
-                if(.not. this%batch_input(this%batch_input_next,1)%allocated) &
-                     then
+                if(this%batch_input(this%batch_input_next,1)%allocated)then
+                   if(any(shape(this%batch_input( &
+                        this%batch_input_next,1)%val).ne.shape(input)))then
+                      call this%batch_input(this%batch_input_next,1)%deallocate( &
+                           recycle=.true.)
+                   end if
+                end if
+                if(.not. this%batch_input(this%batch_input_next,1)%allocated)then
                    call this%batch_input(this%batch_input_next,1)%allocate( &
                         shape(input))
-                   this%batch_input(this%batch_input_next,1)%is_temporary = &
-                        .false.
-                else if(size(this%batch_input(this%batch_input_next,1)%val) &
-                     /= size(input)) then
-                   call this%batch_input(this%batch_input_next,1)%deallocate( &
-                        recycle=.true.)
-                   call this%batch_input(this%batch_input_next,1)%allocate( &
-                        shape(input))
-                   this%batch_input(this%batch_input_next,1)%is_temporary = &
-                        .false.
                 end if
+                this%batch_input(this%batch_input_next,1)%is_temporary = .false.
                 call this%batch_input(this%batch_input_next,1)%set(input)
                 call layer%forward(this%batch_input( &
                      this%batch_input_next:this%batch_input_next,:))
@@ -5059,7 +5551,7 @@ contains
     !! Instance of network
 
     ! Local variables
-    integer :: i, vertex_idx
+    integer :: i, vertex_idx, layer_id
     !! Loop index and vertex index
     integer :: total_params
     !! Parameter counts
@@ -5092,7 +5584,8 @@ contains
     ! Print each layer
     do i = 1, this%num_layers
        vertex_idx = this%vertex_order(i)
-       associate(layer => this%model(vertex_idx)%layer)
+       layer_id = this%auto_graph%vertex(vertex_idx)%id
+       associate(layer => this%model(layer_id)%layer)
           ! Get layer name
           if(allocated(layer%name))then
              write(layer_name, '(A," (",A,")")') &
