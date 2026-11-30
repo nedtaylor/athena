@@ -783,6 +783,7 @@ contains
 !##############################################################################!
 
 
+
 !###############################################################################
   module subroutine add(this, layer, input_list, output_list, operator)
     !! Add a layer to the network
@@ -2846,6 +2847,24 @@ contains
 !###############################################################################
 
 
+!###############################################################################
+  subroutine release_batch_input(this)
+    !! Release the growable list of real-valued input records.
+    class(network_type), intent(inout) :: this
+    integer :: i
+
+    if(allocated(this%batch_input))then
+       do i = 1, size(this%batch_input,1)
+          if(this%batch_input(i,1)%allocated) &
+               call this%batch_input(i,1)%deallocate(recycle=.true.)
+       end do
+       deallocate(this%batch_input)
+    end if
+    this%batch_input_next = 0
+  end subroutine release_batch_input
+!###############################################################################
+
+
 !##############################################################################!
 ! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
 !##############################################################################!
@@ -3340,9 +3359,13 @@ contains
     ! Local variables
     integer :: l
 
-    do l = 1, this%num_layers
-       call this%model(l)%layer%nullify_graph()
-    end do
+    if(allocated(this%model))then
+       do l = 1, size(this%model)
+          if(allocated(this%model(l)%layer)) &
+               call this%model(l)%layer%nullify_graph()
+       end do
+    end if
+    call release_batch_input(this)
 
   end subroutine nullify_graph
 !###############################################################################
@@ -5466,16 +5489,16 @@ contains
     !! returned to the context. Callers must invoke this only after the graph
     !! rooted at the outputs has been fully consumed.
     class(network_type), intent(inout) :: this
-    integer :: l, i, j
+    integer :: l
 
-    do l = 1, size(this%model)
-       if(.not. allocated(this%model(l)%layer%output)) cycle
-       do j = 1, size(this%model(l)%layer%output,2)
-          do i = 1, size(this%model(l)%layer%output,1)
-             call discard_sources(this%model(l)%layer%output(i,j), leaves=.true.)
-          end do
+    if(allocated(this%model))then
+       do l = 1, size(this%model)
+          if(allocated(this%model(l)%layer)) &
+               call this%model(l)%layer%discard_history()
        end do
-    end do
+    end if
+    call release_batch_input(this)
+
   end subroutine discard_forward_history
 !###############################################################################
 
