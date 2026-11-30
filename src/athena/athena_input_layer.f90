@@ -52,6 +52,11 @@ module athena__input_layer
      procedure, pass(this) :: build_from_onnx => build_from_onnx_input
      !! Build fully connected layer from ONNX node and initialiser
 
+     procedure, pass(this) :: discard_history => discard_history_input
+     !! Input outputs are non-owning views of caller data
+     procedure, pass(this) :: nullify_graph => nullify_graph_input
+     !! Never release the caller's input graph from an input layer
+
      procedure, pass(this) :: forward => forward_input
      !! Forward propagation derived type handler
 
