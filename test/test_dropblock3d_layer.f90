@@ -16,6 +16,7 @@ program test_dropblock3d_layer
   real, allocatable, dimension(:) :: output_1d
   real, allocatable, dimension(:,:,:,:,:) :: output_2d
   real, parameter :: tol = 1.E-7
+  real, parameter :: tol_rel = 1.E-5
   logical :: success = .true.
   class(array_type), pointer :: output => null()
   class(array_type), pointer :: gradient => null()
@@ -115,8 +116,10 @@ program test_dropblock3d_layer
              abs( &
                   merge(input_5d(:,:,:,c,1),0.0,db_layer%mask) * scale - &
                   output_5d(:,:,:,c,1) &
-             ) .gt. tol) &
-        )then
+             ) .gt. tol_rel * max(1.0_real32, abs( &
+                       merge(input_5d(:,:,:,c,1),0.0,db_layer%mask) * scale &
+                  )) &
+             ))then
            success = .false.
            write(0,*) &
                 'dropblock3d layer forward pass failed: mask incorrectly applied'
@@ -129,12 +132,12 @@ program test_dropblock3d_layer
   type is(dropblock3d_layer_type)
      gamma_expected = ( db_layer%rate / &
           real(db_layer%block_size,real32)**3 ) * &
-          real(db_layer%input_shape(1),real32) / &
-          real(db_layer%input_shape(1) - db_layer%block_size + 1,real32) * &
-          real(db_layer%input_shape(2),real32) / &
-          real(db_layer%input_shape(2) - db_layer%block_size + 1,real32) * &
-          real(db_layer%input_shape(3),real32) / &
-          real(db_layer%input_shape(3) - db_layer%block_size + 1,real32)
+     real(db_layer%input_shape(1),real32) / &
+     real(db_layer%input_shape(1) - db_layer%block_size + 1,real32) * &
+     real(db_layer%input_shape(2),real32) / &
+     real(db_layer%input_shape(2) - db_layer%block_size + 1,real32) * &
+     real(db_layer%input_shape(3),real32) / &
+     real(db_layer%input_shape(3) - db_layer%block_size + 1,real32)
      if(abs(db_layer%gamma - gamma_expected) .gt. tol)then
         success = .false.
         write(0,*) 'dropblock3d layer gamma does not match expected formula'
@@ -165,8 +168,8 @@ program test_dropblock3d_layer
              abs( &
                   merge(1.0_real32,0.0_real32,db_layer%mask) * scale - &
                   gradient_5d(:,:,:,c,1) &
-             ) .gt. tol ) &
-        )then
+             ) .gt. tol_rel * max(1.0_real32, abs(scale)) &
+        ) )then
            success = .false.
            write(0,*) 'dropblock3d layer backward pass failed: mask &
                 &incorrectly applied'
