@@ -247,6 +247,17 @@ contains
 !###############################################################################
 
 
+!###############################################################################
+  pure integer function leaf_layer_id(this, index) result(layer_id)
+    !! Resolve a leaf position to its stable layer ID
+    class(network_type), intent(in) :: this
+    integer, intent(in) :: index
+    integer :: layer_id
+
+    layer_id = this%auto_graph%vertex(this%leaf_vertices(index))%id
+
+  end function leaf_layer_id
+!###############################################################################
 
 
 !##############################################################################!
@@ -3116,25 +3127,25 @@ contains
 
 !###############################################################################
   module function get_output_shape(this) result(output_shape)
-    !! Get the output of the network
+    !! Get the output handle-array shape
+    !!
+    !! Array output is returned as one (1,1) record containing all leaf values
+    !! concatenated along the first value dimension. Graph output keeps the
+    !! existing multi-record layout.
     implicit none
 
     ! Arguments
     class(network_type), intent(in) :: this
     !! Instance of network
     integer, dimension(2) :: output_shape
-    !! Output shape
+    !! Output handle-array shape
 
     ! Local variables
     integer :: i, layer_idx
     !! Loop indices
 
-
-    ! array data: [ layer idx, empty ]
-    ! graph data: [ vertex/edge idx, sample idx]
-
     if(this%use_graph_output)then
-       output_shape = [2, this%batch_size]
+       output_shape = [0, this%batch_size]
        do i = 1, size(this%leaf_vertices,1), 1
           layer_idx = this%auto_graph%vertex(this%leaf_vertices(i))%id
           if(size(this%model(layer_idx)%layer%output,2).ne.this%batch_size)then
@@ -3147,24 +3158,19 @@ contains
                size( this%model(layer_idx)%layer%output, 1 )
        end do
     else
-       output_shape = [0, 1]
-       do i = 1, size(this%leaf_vertices,1)
-          layer_idx = this%auto_graph%vertex(this%leaf_vertices(i))%id
-          if(size(this%model(layer_idx)%layer%output,2).ne.1)then
-             call stop_program( &
-                  "Inconsistent size of dimension 2 in output layers" &
-             )
-             return
-          end if
-          output_shape(1) = &
-               output_shape(1) + size( this%model(layer_idx)%layer%output, 1 )
-       end do
+       output_shape = [1, 1]
     end if
 
   end function get_output_shape
 !-------------------------------------------------------------------------------
   module function get_output(this) result(output)
     !! Get the output of the network
+    !!
+    !! For array output this returns one record whose value dimension contains
+    !! every leaf output concatenated in leaf order. For graph output the
+    !! existing one-record-per-vertex/edge layout is retained:
+    !! array data: [ layer idx, empty ]
+    !! graph data: [ vertex/edge idx, sample idx]
     implicit none
 
     ! Arguments
@@ -3174,65 +3180,91 @@ contains
     !! Output
 
     ! Local variables
-    integer :: i, start_idx, end_idx, layer_idx, output_id
-    !! Loop indices
-    integer, dimension(2) :: output_shape
-    !! Output shape
-    integer, dimension(this%num_outputs) :: output_ids
-    !! Output IDs
-
-
-    ! array data: [ layer idx, empty ]
-    ! graph data: [ vertex/edge idx, sample idx]
+    integer :: i, layer_idx, start_idx, n_rows, batch, total_rows
+    !! Loop indices and output offsets
+    logical :: single_leaf
+    !! Whether there is exactly one leaf
 
     if(this%use_graph_output)then
-       output_shape = [2, this%batch_size]
-       do i = 1, size(this%leaf_vertices,1), 1
-          layer_idx = this%auto_graph%vertex(this%leaf_vertices(i))%id
-          if(size(this%model(layer_idx)%layer%output,2).ne.this%batch_size)then
-             call stop_program( &
-                  "Inconsistent batch size in output layers" &
-             )
-             return
-          end if
-          output_id = this%model(layer_idx)%layer%id
-          output_ids(output_id) = size( this%model(layer_idx)%layer%output, 1 )
-          output_shape(1) = output_shape(1) + output_ids(output_id)
-       end do
-       allocate(output(output_shape(1), output_shape(2)))
+       batch = 0
        do i = 1, size(this%leaf_vertices,1)
           layer_idx = this%auto_graph%vertex(this%leaf_vertices(i))%id
-          output_id = sum(output_ids(1:this%model(layer_idx)%layer%id-1)) + 1
-          output(output_id,:) = this%model(layer_idx)%layer%output(1,:)
-          if(output_ids(this%model(layer_idx)%layer%id).gt.1)then
-             output(output_id+1,:) = this%model(layer_idx)%layer%output(2,:)
+          if(.not.allocated(this%model(layer_idx)%layer%output))then
+             call stop_program("network output layer has no output")
+             return
           end if
+          if(batch.eq.0)then
+             batch = size(this%model(layer_idx)%layer%output,2)
+          else if(size(this%model(layer_idx)%layer%output,2).ne.batch)then
+             call stop_program("Inconsistent batch size in output layers")
+             return
+          end if
+       end do
+       start_idx = 0
+       do i = 1, size(this%leaf_vertices,1)
+          layer_idx = this%auto_graph%vertex(this%leaf_vertices(i))%id
+          start_idx = start_idx + size(this%model(layer_idx)%layer%output,1)
+       end do
+       allocate(output(start_idx, batch))
+       start_idx = 1
+       do i = 1, size(this%leaf_vertices,1)
+          layer_idx = this%auto_graph%vertex(this%leaf_vertices(i))%id
+          n_rows = size(this%model(layer_idx)%layer%output,1)
+          output(start_idx:start_idx+n_rows-1,:) = &
+               this%model(layer_idx)%layer%output(1:n_rows,:)
+          start_idx = start_idx + n_rows
        end do
     else
-       output_shape = [0, 1]
+       batch = 0
+       total_rows = 0
+       single_leaf = size(this%leaf_vertices,1).eq.1
        do i = 1, size(this%leaf_vertices,1)
           layer_idx = this%auto_graph%vertex(this%leaf_vertices(i))%id
-          if(size(this%model(layer_idx)%layer%output,2).ne.1)then
-             call stop_program( &
-                  "Inconsistent size of dimension 2 in output layers" &
-             )
+          if(.not.allocated(this%model(layer_idx)%layer%output))then
+             call stop_program("network output layer has no output")
              return
           end if
-          output_shape(1) = &
-               output_shape(1) + size( this%model(layer_idx)%layer%output, 1 )
-          output_id = this%model(layer_idx)%layer%id
-          output_ids(output_id) = size( this%model(layer_idx)%layer%output, 1 )
+          if(.not.associated(this%model(layer_idx)%layer%output(1,1)%val))then
+             call stop_program("network output layer has no values")
+             return
+          end if
+          if(batch.eq.0)then
+             batch = size(this%model(layer_idx)%layer%output(1,1)%val,2)
+          else if(size(this%model(layer_idx)%layer%output(1,1)%val,2) &
+               .ne.batch)then
+             call stop_program("Inconsistent batch size in output layers")
+             return
+          end if
+          total_rows = total_rows + &
+               size(this%model(layer_idx)%layer%output(1,1)%val,1)
        end do
-       allocate(output(output_shape(1), output_shape(2)))
+
+       allocate(output(1,1))
+       call output(1,1)%allocate(array_shape=[total_rows, batch])
        start_idx = 1
-       end_idx = 0
        do i = 1, size(this%leaf_vertices,1)
           layer_idx = this%auto_graph%vertex(this%leaf_vertices(i))%id
-          output_id = this%model(layer_idx)%layer%id
-          end_idx = end_idx + output_ids(output_id)
-          output(start_idx:end_idx,1) = this%model(layer_idx)%layer%output(:,1)
-          start_idx = end_idx + 1
+          n_rows = size(this%model(layer_idx)%layer%output(1,1)%val,1)
+          output(1,1)%val(start_idx:start_idx+n_rows-1,:) = &
+               this%model(layer_idx)%layer%output(1,1)%val
+          start_idx = start_idx + n_rows
        end do
+       if(single_leaf)then
+          layer_idx = this%auto_graph%vertex(this%leaf_vertices(1))%id
+          if(allocated(this%model(layer_idx)%layer%output_shape))then
+             call output(1,1)%set_shape( &
+                  this%model(layer_idx)%layer%output_shape &
+             )
+          else if(allocated( &
+               this%model(layer_idx)%layer%output(1,1)%shape))then
+             call output(1,1)%set_shape( &
+                  this%model(layer_idx)%layer%output(1,1)%shape &
+             )
+          end if
+       end if
+       output(1,1)%size = total_rows
+       output(1,1)%is_temporary = .false.
+       call output(1,1)%set_requires_grad(.false.)
     end if
 
   end function get_output
@@ -3250,18 +3282,18 @@ contains
     ! Local variables
     integer :: layer_id
     !! Layer ID
-    character(len=10) :: rank_str
-    !! String for rank
 
     ! check if number of leaf vertices is 1
     if(size(this%leaf_vertices,1).gt.1)then
-       call print_warning("Output extraction to real array only works for single &
-            &output networks")
+       call stop_program( &
+            "Output extraction to real array only works for single-output &
+            &networks; use forward_eval_multi/get_output for multiple outputs" &
+       )
        return
     end if
 
     ! Get output from the first (and only) leaf vertex
-    layer_id = this%auto_graph%vertex(this%leaf_vertices(1))%id
+    layer_id = leaf_layer_id(this, 1)
     call this%model(layer_id)%layer%output(1,1)%extract(output)
 
   end subroutine extract_output_real
@@ -3427,14 +3459,14 @@ contains
        do s = start_index, end_index, 1
           s_idx = s - start_index + 1
           accuracy = accuracy + sum( this%get_accuracy( &
-               this%model(this%leaf_vertices(1))%layer%output(1,s_idx)%val, &
+               this%model(leaf_layer_id(this, 1))%layer%output(1,s_idx)%val, &
                output(1,s)%vertex_features &
           ) ) / output(1,s)%num_vertices
           if( &
-               this%model(this%leaf_vertices(1))%layer%output_shape(2).gt.0 &
+               this%model(leaf_layer_id(this, 1))%layer%output_shape(2).gt.0 &
           )then
              accuracy = accuracy + sum( this%get_accuracy( &
-                  this%model(this%leaf_vertices(1))%layer%output(2,s_idx)%val, &
+                  this%model(leaf_layer_id(this, 1))%layer%output(2,s_idx)%val, &
                   output(1,s)%edge_features &
              ) ) / output(1,s)%num_edges
           end if
@@ -3442,19 +3474,19 @@ contains
     type is(real(real32))
        accuracy = sum( &
             this%get_accuracy( &
-                 this%model(this%leaf_vertices(1))%layer%output(1,1)%val, &
+                 this%model(leaf_layer_id(this, 1))%layer%output(1,1)%val, &
                  output(:,start_index:end_index:1) &
             ))
     type is(integer)
        accuracy = sum( &
             this%get_accuracy( &
-                 this%model(this%leaf_vertices(1))%layer%output(1,1)%val, &
+                 this%model(leaf_layer_id(this, 1))%layer%output(1,1)%val, &
                  real(output(:,start_index:end_index:1),real32) &
             ))
     class is(array_type)
        accuracy = sum( &
             this%get_accuracy( &
-                 this%model(this%leaf_vertices(1))%layer%output(1,1)%val, &
+                 this%model(leaf_layer_id(this, 1))%layer%output(1,1)%val, &
                  output(1,1)%val(:,start_index:end_index:1) &
             ))
     end select
@@ -3527,7 +3559,7 @@ contains
        end do
     end if
 
-    predicted => this%model(this%leaf_vertices(1))%layer%output
+    predicted => this%model(leaf_layer_id(this, 1))%layer%output
     loss => this%loss%compute( &
          predicted, &
          expected &
@@ -3566,6 +3598,18 @@ contains
     ! history has been consumed by the previous backward pass (or is about to
     ! be overwritten), so release it before this forward pass builds anew.
     call discard_forward_history(this)
+
+    select type(input)
+    type is(real(real32))
+       if(allocated(this%root_vertices))then
+          if(size(this%root_vertices).gt.1)then
+             call stop_program( &
+                  "real-valued input is only supported for a single input layer" &
+             )
+             return
+          end if
+       end if
+    end select
 
     select type(input)
     type is(graph_type)
@@ -3712,8 +3756,18 @@ contains
     type(array_type), pointer :: output(:,:)
     !! Output
 
+    nullify(output)
+    if(allocated(this%leaf_vertices))then
+       if(size(this%leaf_vertices,1).gt.1)then
+          call stop_program( &
+               "forward_eval only supports single-output networks; use &
+               &forward_eval_multi for multiple outputs" &
+          )
+          return
+       end if
+    end if
     call this%forward(input)
-    output => this%model(this%leaf_vertices(1))%layer%output
+    output => this%model(leaf_layer_id(this, 1))%layer%output
 
   end function forward_eval
 !-------------------------------------------------------------------------------
@@ -3737,7 +3791,7 @@ contains
     call this%forward(input)
     allocate(output(size(this%leaf_vertices,1)))
     do l = 1, size(this%leaf_vertices,1)
-       output(l)%array => this%model(this%leaf_vertices(l))%layer%output
+       output(l)%array => this%model(leaf_layer_id(this, l))%layer%output
     end do
 
   end function forward_eval_multi
@@ -3950,6 +4004,26 @@ contains
     num_samples = get_num_samples(this, input)
     if(num_samples.le.0) return
     num_input_layers = size(this%root_vertices, 1)
+
+    ! Reject real multi-input before any state is discarded or allocated.
+    select rank(input)
+    rank(3)
+       select type(input)
+       type is(real(real32))
+          if(real_multi_input()) return
+       end select
+    rank(4)
+       select type(input)
+       type is(real(real32))
+          if(real_multi_input()) return
+       end select
+    rank(5)
+       select type(input)
+       type is(real(real32))
+          if(real_multi_input()) return
+       end select
+    end select
+
     ! Setting a new input ends the previous forward pass. Release the history
     ! it left on the layer outputs first, so no live record still points at
     ! the input records that are about to be released.
@@ -3979,6 +4053,13 @@ contains
     rank(2)
        select type(input)
        class is(array_type)
+          if(size(input,1).ne.num_input_layers)then
+             call stop_program( &
+                  "number of input arrays does not match expected number of &
+                  &input layers" &
+             )
+             return
+          end if
           num_inputs = size(input(1,1)%val, 1)
           allocate(this%input_array(size(input,1), size(input,2)))
           do i = 1, size(input,1)
@@ -3988,6 +4069,10 @@ contains
           end do
           return
        class default
+          select type(input)
+          type is(real(real32))
+             if(real_multi_input()) return
+          end select
           input_rank = rank(input)
           num_inputs = size(input) / num_samples
           allocate(this%input_array(1,1))
@@ -4009,7 +4094,9 @@ contains
     rank_select: select rank(input)
     rank(0)
        select type(input)
-       type is(real); exit rank_select
+       type is(real)
+          if(real_multi_input()) return
+          exit rank_select
        class default; l_valid_rank_type = .true.
        end select
        if(num_input_layers.ne.1)then
@@ -4036,6 +4123,7 @@ contains
     rank(1)
        select type(input)
        type is(real(real32))
+          if(real_multi_input()) return
           exit rank_select
        type is(graph_type)
           allocate(this%input_graph(num_input_layers, num_samples))
@@ -4053,9 +4141,9 @@ contains
        end if
        select type(input)
        class is(array_type)
-          allocate(this%input_array(1,size(input,1)))
+          allocate(this%input_array(size(input,1),1))
           do l = 1, size(input,1)
-             call handle_array_type(input(l), this%input_array(1,l), num_samples)
+             call handle_array_type(input(l), this%input_array(l,1), num_samples)
           end do
        type is(array_ptr_type)
           call stop_program("Use of array_ptr_type with rank 1 input not yet supported")
@@ -4075,6 +4163,7 @@ contains
     rank(2)
        select type(input)
        type is(real(real32))
+          if(real_multi_input()) return
           this%input_array(1,1)%val = reshape(input, [num_inputs, num_samples])
           l_valid_rank_type = .true.
        type is(graph_type)
@@ -4090,18 +4179,21 @@ contains
     rank(3)
        select type(input)
        type is(real(real32))
+          if(real_multi_input()) return
           call this%input_array(1,1)%set(input)
           l_valid_rank_type = .true.
        end select
     rank(4)
        select type(input)
        type is(real(real32))
+          if(real_multi_input()) return
           call this%input_array(1,1)%set(input)
           l_valid_rank_type = .true.
        end select
     rank(5)
        select type(input)
        type is(real(real32))
+          if(real_multi_input()) return
           call this%input_array(1,1)%set(input)
           l_valid_rank_type = .true.
        end select
@@ -4237,6 +4329,16 @@ contains
       )
       output%val = input%val
     end subroutine handle_array_type
+
+    logical function real_multi_input()
+      !! Report whether a real-valued input was supplied to a multi-input network
+      real_multi_input = num_input_layers.gt.1
+      if(real_multi_input)then
+         call stop_program( &
+              "real-valued input is only supported for a single input layer" &
+         )
+      end if
+    end function real_multi_input
 
   end function save_input_to_network
 !-------------------------------------------------------------------------------
@@ -4465,6 +4567,15 @@ contains
     !---------------------------------------------------------------------------
     ! Check loss and accuracy methods are set
     !---------------------------------------------------------------------------
+    if(allocated(this%leaf_vertices))then
+       if(size(this%leaf_vertices,1).gt.1)then
+          call stop_program( &
+               "train only supports single-output networks; use &
+               &forward_eval_multi/get_output for multiple outputs" &
+          )
+          return
+       end if
+    end if
     if(.not.allocated(this%loss))then
        call stop_program("loss method not set")
        return
@@ -4937,6 +5048,16 @@ contains
     end if
     use_accuracy = associated(this%get_accuracy)
 
+    if(allocated(this%leaf_vertices))then
+       if(size(this%leaf_vertices,1).gt.1)then
+          call stop_program( &
+               "test only supports single-output networks; use &
+               &forward_eval_multi/get_output for multiple outputs" &
+          )
+          return
+       end if
+    end if
+
     do l = 1, size(this%metrics,dim=1)
        this%metrics(l)%val = 0._real32
     end do
@@ -5051,6 +5172,17 @@ contains
        verbose_ = 0
     end if
 
+    if(allocated(this%leaf_vertices))then
+       if(size(this%leaf_vertices,1).gt.1)then
+          call stop_program( &
+               "predict_real only supports single-output networks; use &
+               &forward_eval_multi/get_output for multiple outputs" &
+          )
+          allocate(output(0,0))
+          return
+       end if
+    end if
+
     select rank(input)
     rank(2)
        batch_size = size(input,dim=2)
@@ -5083,8 +5215,7 @@ contains
     ! Predict
     !---------------------------------------------------------------------------
     call this%forward(get_sample(input, 1, batch_size, batch_size))
-
-    output = this%model(this%leaf_vertices(1))%layer%output(1,1)%val
+    output = this%model(leaf_layer_id(this, 1))%layer%output(1,1)%val
 
 
     !---------------------------------------------------------------------------
@@ -5147,21 +5278,17 @@ contains
        do s = 1, batch_size
           output(l,s)%num_vertices = input(s)%num_vertices
           output(l,s)%num_edges = input(s)%num_edges
-          output(l,s)%num_vertex_features = this%model( &
-               this%leaf_vertices(l) &
-          )%layer%output_shape(1)
-          output(l,s)%num_edge_features = this%model( &
-               this%leaf_vertices(l) &
-          )%layer%output_shape(2)
-          output(l,s)%vertex_features = this%model( &
-               this%leaf_vertices(l) &
-          )%layer%output(1,s)%val
-          if(size(this%model(this%leaf_vertices(l))%layer%output,1).eq.1)then
+          output(l,s)%num_vertex_features = &
+               this%model(leaf_layer_id(this, l))%layer%output_shape(1)
+          output(l,s)%num_edge_features = &
+               this%model(leaf_layer_id(this, l))%layer%output_shape(2)
+          output(l,s)%vertex_features = &
+               this%model(leaf_layer_id(this, l))%layer%output(1,s)%val
+          if(size(this%model(leaf_layer_id(this, l))%layer%output,1).eq.1)then
              output(l,s)%edge_features = input(s)%edge_features
           else
-             output(l,s)%edge_features = this%model( &
-                  this%leaf_vertices(l) &
-             )%layer%output(2,s)%val
+             output(l,s)%edge_features = &
+                  this%model(leaf_layer_id(this, l))%layer%output(2,s)%val
           end if
        end do
     end do
@@ -5225,21 +5352,17 @@ contains
        do s = 1, batch_size
           output(l,s)%num_vertices = input(1,s)%num_vertices
           output(l,s)%num_edges = input(1,s)%num_edges
-          output(l,s)%num_vertex_features = this%model( &
-               this%leaf_vertices(l) &
-          )%layer%output_shape(1)
-          output(l,s)%num_edge_features = this%model( &
-               this%leaf_vertices(l) &
-          )%layer%output_shape(2)
-          output(l,s)%vertex_features = this%model( &
-               this%leaf_vertices(l) &
-          )%layer%output(1,s)%val
-          if(size(this%model(this%leaf_vertices(l))%layer%output,1).eq.1)then
+          output(l,s)%num_vertex_features = &
+               this%model(leaf_layer_id(this, l))%layer%output_shape(1)
+          output(l,s)%num_edge_features = &
+               this%model(leaf_layer_id(this, l))%layer%output_shape(2)
+          output(l,s)%vertex_features = &
+               this%model(leaf_layer_id(this, l))%layer%output(1,s)%val
+          if(size(this%model(leaf_layer_id(this, l))%layer%output,1).eq.1)then
              output(l,s)%edge_features = input(1,s)%edge_features
           else
-             output(l,s)%edge_features = this%model( &
-                  this%leaf_vertices(l) &
-             )%layer%output(2,s)%val
+             output(l,s)%edge_features = &
+                  this%model(leaf_layer_id(this, l))%layer%output(2,s)%val
           end if
        end do
     end do
@@ -5297,6 +5420,16 @@ contains
        return
     end if
 
+    if(allocated(this%leaf_vertices))then
+       if(size(this%leaf_vertices,1).gt.1)then
+          call stop_program( &
+               "predict_array_from_real only supports single-output networks; &
+               &use forward_eval_multi/get_output for multiple outputs" &
+          )
+          allocate(output(0,0))
+          return
+       end if
+    end if
 
     !---------------------------------------------------------------------------
     ! Set number of samples for predicting
@@ -5325,12 +5458,12 @@ contains
     ! Allocate output data
     !---------------------------------------------------------------------------
     allocate(output( &
-         size(this%model(this%leaf_vertices(1))%layer%output, 1), &
-         size(this%model(this%leaf_vertices(1))%layer%output, 2) &
+         size(this%model(leaf_layer_id(this, 1))%layer%output, 1), &
+         size(this%model(leaf_layer_id(this, 1))%layer%output, 2) &
     ))
-    do s = 1, size(this%model(this%leaf_vertices(1))%layer%output, 2)
-       do i = 1, size(this%model(this%leaf_vertices(1))%layer%output, 1)
-          output(i,s) = this%model(this%leaf_vertices(1))%layer%output(i,s)
+    do s = 1, size(this%model(leaf_layer_id(this, 1))%layer%output, 2)
+       do i = 1, size(this%model(leaf_layer_id(this, 1))%layer%output, 1)
+          output(i,s) = this%model(leaf_layer_id(this, 1))%layer%output(i,s)
        end do
     end do
 
@@ -5362,14 +5495,10 @@ contains
     !! Predicted output
 
     ! Local variables
-    integer :: l, s, i, j, layer_id
-    !! Loop index
     integer :: num_samples
     !! Number of samples
     integer :: verbose_
     !! Verbosity level
-    integer, dimension(2) :: output_shape
-    !! Output shape
     logical, allocatable :: mode_store(:)
     !! Storage for inference mode booleans
 
@@ -5381,6 +5510,15 @@ contains
        verbose_ = verbose
     else
        verbose_ = 0
+    end if
+
+    if(size(this%leaf_vertices,1).gt.1)then
+       call stop_program( &
+            "predict_array only supports single-output networks; use &
+            &forward_eval_multi/get_output for multiple outputs" &
+       )
+       allocate(output(0,0))
+       return
     end if
 
 
@@ -5408,20 +5546,9 @@ contains
 
 
     !---------------------------------------------------------------------------
-    ! Allocate output data
+    ! Collect the single leaf output with the standard array-output contract
     !---------------------------------------------------------------------------
-    output_shape = this%get_output_shape()
-    allocate(output(output_shape(1), output_shape(2)))
-    do l = 1, size(this%leaf_vertices)
-       layer_id = this%auto_graph%vertex(this%leaf_vertices(l))%id
-       j = 0
-       do i = 1, size(this%model(layer_id)%layer%output, 1)
-          j = j + 1
-          do s = 1, size(this%model(layer_id)%layer%output, 2)
-             output(j,s) = this%model(layer_id)%layer%output(i,s)
-          end do
-       end do
-    end do
+    output = this%get_output()
 
 
     !---------------------------------------------------------------------------
@@ -5453,7 +5580,7 @@ contains
     !! Predicted output
 
     ! Local variables
-    integer :: l, s, i, j, layer_id
+    integer :: l, s
     !! Loop index
     integer :: num_samples
     !! Number of samples
@@ -5484,6 +5611,17 @@ contains
     if(output_as_graph_.and..not.this%use_graph_output)then
        call stop_program("output_as_graph is true but network does not use &
             &graph output")
+    end if
+    if(.not.output_as_graph_)then
+       if(size(this%leaf_vertices,1).gt.1)then
+          call stop_program( &
+               "predict_generic array output only supports single-output &
+               &networks; use forward_eval_multi/get_output for multiple &
+               &outputs" &
+          )
+          allocate(output(1,1), source=array_type())
+          return
+       end if
     end if
 
 
@@ -5524,21 +5662,17 @@ contains
                 do s = 1, num_samples
                    output(l,s)%num_vertices = input(1,s)%num_vertices
                    output(l,s)%num_edges = input(1,s)%num_edges
-                   output(l,s)%num_vertex_features = this%model( &
-                        this%leaf_vertices(l) &
-                   )%layer%output_shape(1)
-                   output(l,s)%num_edge_features = this%model( &
-                        this%leaf_vertices(l) &
-                   )%layer%output_shape(2)
-                   output(l,s)%vertex_features = this%model( &
-                        this%leaf_vertices(l) &
-                   )%layer%output(1,s)%val
-                   if(size(this%model(this%leaf_vertices(l))%layer%output,1).eq.1)then
+                   output(l,s)%num_vertex_features = &
+                        this%model(leaf_layer_id(this, l))%layer%output_shape(1)
+                   output(l,s)%num_edge_features = &
+                        this%model(leaf_layer_id(this, l))%layer%output_shape(2)
+                   output(l,s)%vertex_features = &
+                        this%model(leaf_layer_id(this, l))%layer%output(1,s)%val
+                   if(size(this%model(leaf_layer_id(this, l))%layer%output,1).eq.1)then
                       output(l,s)%edge_features = input(1,s)%edge_features
                    else
-                      output(l,s)%edge_features = this%model( &
-                           this%leaf_vertices(l) &
-                      )%layer%output(2,s)%val
+                      output(l,s)%edge_features = &
+                           this%model(leaf_layer_id(this, l))%layer%output(2,s)%val
                    end if
                 end do
              end do
@@ -5549,21 +5683,7 @@ contains
           call stop_program("allocation of output as graph_type failed")
        end select
     else
-       output_shape = this%get_output_shape()
-       allocate(output(output_shape(1), output_shape(2)), source = array_type())
-       select type(output)
-       type is(array_type)
-          do l = 1, size(this%leaf_vertices)
-             layer_id = this%auto_graph%vertex(this%leaf_vertices(l))%id
-             j = 0
-             do i = 1, size(this%model(layer_id)%layer%output, 1)
-                j = j + 1
-                do s = 1, size(this%model(layer_id)%layer%output, 2)
-                   output(j,s) = this%model(layer_id)%layer%output(i,s)
-                end do
-             end do
-          end do
-       end select
+       output = this%get_output()
     end if
 
 

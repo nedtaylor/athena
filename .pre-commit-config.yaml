@@ -5,7 +5,7 @@ repos:
     -   id: trailing-whitespace
     -   id: end-of-file-fixer
 -   repo: https://github.com/nedtaylor/fortran-format-hooks
-    rev: ed7966d882a9199d82be9ec651006a314a06573d
+    rev: f76edeb43b8532434a1f634fb8f942e2c3ec86f5
     hooks:
     -   id: check-fortran-indentation
         args: [--line-length=80]
