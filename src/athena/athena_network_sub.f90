@@ -1649,7 +1649,9 @@ contains
     ! Layer outputs keep their expression history alive between calls. That
     ! history has been consumed by the previous backward pass (or is about to
     ! be overwritten), so release it before this forward pass builds anew.
-    call this%discard_forward_history()
+    ! Input records are retained, because a live custom loss graph may share
+    ! them; only their expression history is discarded here.
+    call this%discard_output_history()
 
     select type(input)
     type is(real(real32))
@@ -1705,10 +1707,10 @@ contains
                 end do
                 cycle
              type is(real(real32))
-                ! Grow a list with one input record per root layer. The list is
-                ! released by discard_forward_history at the start of the next
-                ! pass, so a record is never overwritten while a live graph can
-                ! still reference it.
+                ! Grow a list with one input record per forward pass. Records
+                ! are released by discard_forward_history, nullify_graph and
+                ! release_runtime_data (via reset or copy), so a record is never
+                ! overwritten while a live graph can still reference it.
                 if(.not. allocated(this%batch_input)) allocate(this%batch_input(0,1))
                 this%batch_input_next = this%batch_input_next + 1
                 if(this%batch_input_next.gt.size(this%batch_input,1))then

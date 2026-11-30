@@ -216,6 +216,8 @@ contains
     !---------------------------------------------------------------------------
     ! Predict
     !---------------------------------------------------------------------------
+    ! Release the previous call's records before retaining this call's input.
+    call this%discard_forward_history()
     call this%forward(get_sample(input, 1, batch_size, batch_size))
     output = this%model(this%leaf_layer_id(1))%layer%output(1,1)%val
 

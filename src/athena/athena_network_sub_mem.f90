@@ -30,13 +30,13 @@ contains
 
 
 !###############################################################################
-  module subroutine discard_forward_history(this)
+  module subroutine discard_output_history(this)
     !! Release the forward expression trees held by layer outputs.
     !!
     !! Layer outputs are persistent records, so they keep their operands alive.
     !! Once a backward pass has been applied, that history is dead and can be
-    !! returned to the context. Callers must invoke this only after the graph
-    !! rooted at the outputs has been fully consumed.
+    !! returned to the context. Batch input records are left alone, because a
+    !! live custom loss graph may still reference them.
     implicit none
 
     ! Arguments
@@ -52,6 +52,24 @@ contains
                call this%model(l)%layer%discard_history()
        end do
     end if
+
+  end subroutine discard_output_history
+!###############################################################################
+
+
+!###############################################################################
+  module subroutine discard_forward_history(this)
+    !! Discard the forward pass history and release the batch input records.
+    !!
+    !! Callers must invoke this only once the graph rooted at the outputs has
+    !! been fully consumed, since the input records may still be referenced.
+    implicit none
+
+    ! Arguments
+    class(network_type), intent(inout) :: this
+    !! Instance of network
+
+    call this%discard_output_history()
     call this%release_batch_input()
 
   end subroutine discard_forward_history
