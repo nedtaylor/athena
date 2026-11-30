@@ -7,6 +7,31 @@ submodule (athena__diffstruc_extd) athena__diffstruc_extd_submodule
 contains
 
 !###############################################################################
+  module subroutine release_data(data)
+    !! Release context records owned by the data.
+    class(*), allocatable, dimension(:,:), intent(inout) :: data
+    integer :: i, j
+
+    select type(data)
+    class is(array_type)
+       do j = 1, size(data,2)
+          do i = 1, size(data,1)
+             if(data(i,j)%allocated) then
+                call data(i,j)%deallocate(recycle=.true.)
+             end if
+          end do
+       end do
+    end select
+    deallocate(data)
+  end subroutine release_data
+!###############################################################################
+
+
+!##############################################################################!
+! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
+!##############################################################################!
+
+!###############################################################################
   module function add_array_ptr(a, idx1, idx2) result(c)
     !! Add two autodiff arrays
     implicit none

@@ -12,6 +12,7 @@ module athena__diffstruc_extd
 
   public :: array_ptr_type
   public :: add_layers, concat_layers
+  public :: release_data
   public :: add_bias
   public :: piecewise, softmax, swish, softplus
   public :: huber
@@ -58,6 +59,18 @@ module athena__diffstruc_extd
        integer, intent(in) :: idx1, idx2, dim
        type(array_type), pointer :: c
      end function concat_array_ptr
+  end interface
+!-------------------------------------------------------------------------------
+
+
+!-------------------------------------------------------------------------------
+! Data handling
+!-------------------------------------------------------------------------------
+  interface
+     module subroutine release_data(data)
+       !! Release context records owned by the data.
+       class(*), allocatable, dimension(:,:), intent(inout) :: data
+     end subroutine release_data
   end interface
 !-------------------------------------------------------------------------------
 
