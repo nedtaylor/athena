@@ -1670,6 +1670,41 @@ contains
 
 
     !---------------------------------------------------------------------------
+    ! Validate root input layer indices (unique and in range)
+    !---------------------------------------------------------------------------
+    block
+      integer :: nroots, root_index
+      logical, allocatable, dimension(:) :: seen
+      nroots = size(this%root_vertices)
+      allocate(seen(nroots), source=.false.)
+      do i = 1, nroots
+         layer_id = this%auto_graph%vertex(this%root_vertices(i))%id
+         select type(root_layer => this%model(layer_id)%layer)
+         class is(input_layer_type)
+            root_index = root_layer%index
+            if(root_index.lt.1 .or. root_index.gt.nroots)then
+               write(0,*) "input layer index out of range: ", root_index
+               call stop_program( &
+                    "input layer index is outside the number of input layers" &
+               )
+               return
+            end if
+            if(seen(root_index))then
+               write(0,*) "duplicate input layer index: ", root_index
+               call stop_program("input layer indices must be unique")
+               return
+            end if
+            seen(root_index) = .true.
+         class default
+            call stop_program("network root layer is not an input layer")
+            return
+         end select
+      end do
+      deallocate(seen)
+    end block
+
+
+    !---------------------------------------------------------------------------
     ! Identify whether input is graph type
     !---------------------------------------------------------------------------
     if( &
