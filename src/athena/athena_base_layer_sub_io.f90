@@ -11,6 +11,23 @@ submodule(athena__base_layer) athena__base_layer_submodule_io
 contains
 
 !###############################################################################
+  pure module function is_serialisable_base(this) result(serialisable)
+    !! Check if the layer is serialisable (i.e. can be saved to a file)
+    implicit none
+
+    ! Arguments
+    class(base_layer_type), intent(in) :: this
+    !! Instance of the layer
+    logical :: serialisable
+    !! Whether the layer is serialisable
+
+    serialisable = this%serialisable
+
+  end function is_serialisable_base
+!###############################################################################
+
+
+!###############################################################################
   module subroutine print_base(this, file, unit, print_header_footer)
     !! Print the layer and wrapping info to a file
     implicit none

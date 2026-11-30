@@ -43,6 +43,8 @@ module athena__block_layer
      !! Set the hyperparameters for block container
      procedure, pass(this) :: init => init_block
      !! Initialise block container
+     procedure, pass(this) :: is_serialisable => is_serialisable_block
+     !! Return whether the block is serialisable (i.e. can be saved to a file)
      procedure, pass(this) :: print_to_unit => print_to_unit_block
      !! Print the layer to a file
      procedure, pass(this) :: read => read_block
@@ -272,6 +274,35 @@ contains
     end do
 
   end subroutine reset_state_block
+!###############################################################################
+
+
+!###############################################################################
+  pure function is_serialisable_block(this) result(serialisable)
+    !! Whether the block and every child can be reproduced by the text format
+    implicit none
+
+    ! Arguments
+    class(block_layer_type), intent(in) :: this
+    !! Instance of the block container
+    logical :: serialisable
+    !! Whether the block is serialisable
+
+    integer :: l
+    !! Loop index
+
+    serialisable = this%serialisable
+    if(.not.serialisable) return
+    if(.not.allocated(this%layers)) return
+    do l = 1, size(this%layers)
+       if(.not.allocated(this%layers(l)%layer)) cycle
+       if(.not.this%layers(l)%layer%is_serialisable())then
+          serialisable = .false.
+          return
+       end if
+    end do
+
+  end function is_serialisable_block
 !###############################################################################
 
 
@@ -742,7 +773,8 @@ contains
     if(allocated(this%input_shape))then
        if(size(this%input_shape).ne.size(input_shape))then
           call stop_program( &
-               "init_block: block re-init input rank does not match existing input_shape" &
+               "init_block: &
+               &block re-init input rank does not match existing input_shape" &
           )
           return
        end if
@@ -964,8 +996,7 @@ contains
     if(num_layers_expected.ge.0)then
        if(num_layers_expected.ne.size(this%layers))then
           write(err_msg,'("NUM_LAYERS does not match the layers in block: "&
-               &,I0," /= ",I0)') &
-               num_layers_expected, size(this%layers)
+               &,I0," /= ",I0)' ) num_layers_expected, size(this%layers)
           call stop_program(err_msg)
           return
        end if
