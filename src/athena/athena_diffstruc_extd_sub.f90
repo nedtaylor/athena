@@ -129,18 +129,30 @@ contains
        nth = get_num_threads(context_of(input))
        if(nth <= 0) nth = 1
 #endif
-       !$omp parallel do schedule(static) private(k, j, idx) num_threads(nth) &
-       !$omp if(nth > 1 .and. size(input%val, 2) > 1)
-       do s = 1, size(input%val, 2)
-          do k = 1, num_elements_post
-             do j = 1, bias%shape(1)
-                idx = (j - 1) * num_elements_pre + (k - 1) * itmp1
-                output%val(idx+1:idx+num_elements_pre, s) = &
-                     input%val(idx+1:idx+num_elements_pre, s) + bias%val(j,1)
+       if(num_elements_pre == 1 .and. num_elements_post == 1 .and. &
+            bias%shape(1) == size(input%val, 1))then
+          ! Dense bias over the leading dimension: one contiguous vector add
+          ! per sample instead of one scalar slice assignment per element.
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(nth > 1 .and. size(input%val, 2) > 1)
+          do s = 1, size(input%val, 2)
+             output%val(:, s) = input%val(:, s) + bias%val(:, 1)
+          end do
+          !$omp end parallel do
+       else
+          !$omp parallel do schedule(static) private(k, j, idx) num_threads(nth) &
+          !$omp if(nth > 1 .and. size(input%val, 2) > 1)
+          do s = 1, size(input%val, 2)
+             do k = 1, num_elements_post
+                do j = 1, bias%shape(1)
+                   idx = (j - 1) * num_elements_pre + (k - 1) * itmp1
+                   output%val(idx+1:idx+num_elements_pre, s) = &
+                        input%val(idx+1:idx+num_elements_pre, s) + bias%val(j,1)
+                end do
              end do
           end do
-       end do
-       !$omp end parallel do
+          !$omp end parallel do
+       end if
        output%indices(2) = 1
     else
        call stop_program("add_bias: dim_act_on_shape=.false. not implemented yet")
