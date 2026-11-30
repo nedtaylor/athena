@@ -134,7 +134,13 @@ contains
     this%fwd_parent_id = source%fwd_parent_id
     this%fwd_layer_type = source%fwd_layer_type
     this%param_num_segments = source%param_num_segments
-    this%param_segments = source%param_segments
+    ! Rebuild the segment layout so the cached layer pointers refer to the
+    ! cloned layers rather than the source network's layers.
+    if(allocated(source%param_segments))then
+       call this%set_param_segments()
+    else if(allocated(this%param_segments))then
+       deallocate(this%param_segments)
+    end if
 
   contains
 
@@ -1402,6 +1408,7 @@ contains
              this%param_segments(seg_count)%param_index = p_idx
              this%param_segments(seg_count)%start_idx = s_idx
              this%param_segments(seg_count)%end_idx = e_idx
+             this%param_segments(seg_count)%layer => current
 
              ! Store name for debugging
              this%param_segments(seg_count)%name = &
@@ -1867,15 +1874,22 @@ contains
     ! Arguments
     class(network_type), intent(inout) :: this
     !! Instance of network
-    real(real32), dimension(this%num_params) :: params, gradients
-    !! Parameters and gradients
 
     ! Local variables
     integer :: seg, start_idx, end_idx
-    integer :: depth_idx, layer_path_idx
     class(learnable_layer_type), pointer :: layer_ptr
     integer :: param_idx
     integer :: batch_size
+    real(real32), dimension(:), allocatable :: params, gradients
+    !! Parameters and gradients (fallback paths only)
+    real(real32), dimension(:), allocatable :: reduced_gradient
+    !! Batch-reduced gradient for a sample-dependent segment
+    logical :: use_segments
+    !! Whether the pre-computed parameter layout is available
+    logical :: use_clipping
+    !! Whether gradient clipping is enabled
+    real(real32) :: clip_scale
+    !! Global norm-clipping scale computed by clip_segments
 
 
     !---------------------------------------------------------------------------
@@ -1890,30 +1904,38 @@ contains
        this%optimiser%iter = this%optimiser%iter + 1
     end if
 
+    use_segments = allocated(this%param_segments) .and. &
+         size(this%param_segments) .gt. 0
+    use_clipping = this%optimiser%clip_dict%l_min_max .or. &
+         this%optimiser%clip_dict%l_norm
+    clip_scale = 1._real32
+
 
     !---------------------------------------------------------------------------
-    ! Get learnable parameters and gradients (using pre-computed layout)
+    ! Update layers in place.
+    !
+    ! Each segment is handed straight to the optimiser using the layer's own
+    ! parameter storage and its gradient accumulator.  The previous
+    ! implementation copied every parameter and gradient into two full-size
+    ! automatic arrays, updated those, and copied everything back.  That
+    ! dominated training time for dense networks.
     !---------------------------------------------------------------------------
-    if(allocated(this%param_segments) .and. size(this%param_segments) .gt. 0)then
+    if(use_segments)then
 
-       ! Use pre-computed layout from parameter_segments
+       ! Clipping is defined over the whole gradient vector, so compute the
+       ! global scale first and apply elementwise clipping in place.
+       if(use_clipping) call clip_segments()
+
        do seg = 1, size(this%param_segments)
           start_idx = this%param_segments(seg)%start_idx
-          end_idx = this%param_segments(seg)%end_idx
 
-          ! Get the layer pointer using the stored path
-          layer_ptr => this%get_layer_by_path(this%param_segments(seg)%path)
-
+          layer_ptr => this%param_segments(seg)%layer
           if(.not. associated(layer_ptr))then
              call stop_program("Layer not found for segment " // trim(to_string(seg)))
           end if
 
           param_idx = this%param_segments(seg)%param_index
 
-          ! Copy parameters
-          params(start_idx:end_idx) = layer_ptr%params(param_idx)%val(:,1)
-
-          ! Handle gradients
           if(.not. associated(layer_ptr%params(param_idx)%grad))then
              call stop_program( &
                   "Gradient not allocated for parameters in segment " // &
@@ -1922,63 +1944,123 @@ contains
              )
           end if
 
-          ! Average gradients across batch if needed
           batch_size = size(layer_ptr%params(param_idx)%grad%val, 2)
-          if (batch_size == 1) then
-             gradients(start_idx:end_idx) = &
-                  layer_ptr%params(param_idx)%grad%val(:,1)
+          if(batch_size == 1)then
+             call this%optimiser%minimise( &
+                  layer_ptr%params(param_idx)%val(:,1), &
+                  layer_ptr%params(param_idx)%grad%val(:,1), &
+                  offset = start_idx - 1 &
+             )
           else
-             gradients(start_idx:end_idx) = &
-                  sum(layer_ptr%params(param_idx)%grad%val, dim=2) / &
-                  real(batch_size, real32)
+             allocate(reduced_gradient(size(layer_ptr%params(param_idx)%grad%val,1)))
+             reduced_gradient = sum( &
+                  layer_ptr%params(param_idx)%grad%val, dim=2 &
+             ) / real(batch_size, real32)
+             if(this%optimiser%clip_dict%l_min_max)then
+                reduced_gradient = max( &
+                     this%optimiser%clip_dict%min, min( &
+                          this%optimiser%clip_dict%max, reduced_gradient &
+                     ) )
+             end if
+             if(clip_scale.lt.1._real32) reduced_gradient = &
+                  reduced_gradient * clip_scale
+             call this%optimiser%minimise( &
+                  layer_ptr%params(param_idx)%val(:,1), &
+                  reduced_gradient, &
+                  offset = start_idx - 1 &
+             )
+             deallocate(reduced_gradient)
           end if
        end do
 
     else
        ! Fallback: use get_params_and_gradients method
+       allocate(params(this%num_params), gradients(this%num_params))
        start_idx = 0
        end_idx = 0
        call get_params_and_gradients(this%model, params, gradients, start_idx, end_idx)
-    end if
-
-    ! Apply gradient clipping
-    call this%optimiser%clip_dict%apply(size(gradients),gradients)
-
-    !---------------------------------------------------------------------------
-    ! Update layers using optimiser
-    !---------------------------------------------------------------------------
-    call this%optimiser%minimise(params, gradients)
-
-    !---------------------------------------------------------------------------
-    ! Set updated parameters back into layers
-    !
-    ! No gradient zeroing is needed afterwards: the reverse engine tags each
-    ! pass and overwrites an accumulator on its first contribution.
-    !---------------------------------------------------------------------------
-    if(allocated(this%param_segments) .and. size(this%param_segments) .gt. 0)then
-
-       ! Use pre-computed layout from parameter_segments
-       do seg = 1, size(this%param_segments)
-          start_idx = this%param_segments(seg)%start_idx
-          end_idx = this%param_segments(seg)%end_idx
-
-          ! Get the layer pointer using the stored path
-          layer_ptr => this%get_layer_by_path(this%param_segments(seg)%path)
-
-          if(.not. associated(layer_ptr))then
-             call stop_program("Layer not found for segment " // trim(to_string(seg)))
-          end if
-
-          param_idx = this%param_segments(seg)%param_index
-
-          ! Copy updated parameters back
-          layer_ptr%params(param_idx)%val(:,1) = params(start_idx:end_idx)
-       end do
-
-    else
-       ! Fallback: use set_params method
+       call this%optimiser%clip_dict%apply(size(gradients), gradients)
+       call this%optimiser%minimise(params, gradients)
        call this%set_params(params)
     end if
+
+  contains
+
+    subroutine clip_segments()
+      !! Apply elementwise and global-norm gradient clipping in place.
+      !!
+      !! Single-column gradients (the normal case) are clipped and scaled
+      !! directly in their accumulator.  Sample-dependent sections are reduced
+      !! into a temporary for the global norm and are clipped again after the
+      !! reduction in the update loop.
+      implicit none
+
+      integer :: iseg, iparam, ibatch
+      real(real32) :: sumsq
+      real(real32), dimension(:), allocatable :: reduced
+
+      sumsq = 0._real32
+
+      do iseg = 1, size(this%param_segments)
+         layer_ptr => this%param_segments(iseg)%layer
+         if(.not. associated(layer_ptr))then
+            call stop_program("Layer not found for segment " // &
+                 trim(to_string(iseg)))
+         end if
+         iparam = this%param_segments(iseg)%param_index
+         if(.not. associated(layer_ptr%params(iparam)%grad))then
+            call stop_program( &
+                 "Gradient not allocated for parameters in segment " // &
+                 trim(to_string(iseg)) // &
+                 " (" // trim(this%param_segments(iseg)%name) // ")" &
+            )
+         end if
+
+         ibatch = size(layer_ptr%params(iparam)%grad%val, 2)
+         if(ibatch == 1)then
+            if(this%optimiser%clip_dict%l_min_max)then
+               layer_ptr%params(iparam)%grad%val(:,1) = max( &
+                    this%optimiser%clip_dict%min, min( &
+                         this%optimiser%clip_dict%max, &
+                         layer_ptr%params(iparam)%grad%val(:,1) &
+                    ) )
+            end if
+            sumsq = sumsq + dot_product( &
+                 layer_ptr%params(iparam)%grad%val(:,1), &
+                 layer_ptr%params(iparam)%grad%val(:,1) &
+            )
+         else
+            allocate(reduced(size(layer_ptr%params(iparam)%grad%val,1)))
+            reduced = sum(layer_ptr%params(iparam)%grad%val, dim=2) / &
+                 real(ibatch, real32)
+            if(this%optimiser%clip_dict%l_min_max)then
+               reduced = max( &
+                    this%optimiser%clip_dict%min, min( &
+                         this%optimiser%clip_dict%max, reduced &
+                    ) )
+            end if
+            sumsq = sumsq + dot_product(reduced, reduced)
+            deallocate(reduced)
+         end if
+      end do
+
+      if(this%optimiser%clip_dict%l_norm)then
+         clip_scale = min(1._real32, &
+              this%optimiser%clip_dict%norm / sqrt(sumsq))
+      end if
+
+      if(clip_scale.lt.1._real32)then
+         do iseg = 1, size(this%param_segments)
+            layer_ptr => this%param_segments(iseg)%layer
+            iparam = this%param_segments(iseg)%param_index
+            if(size(layer_ptr%params(iparam)%grad%val, 2) == 1)then
+               layer_ptr%params(iparam)%grad%val(:,1) = &
+                    layer_ptr%params(iparam)%grad%val(:,1) * clip_scale
+            end if
+         end do
+      end if
+
+    end subroutine clip_segments
 
   end subroutine update
 !-------------------------------------------------------------------------------

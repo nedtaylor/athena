@@ -288,6 +288,8 @@ module athena__network
      !! Start and end indices of the parameter segment in the flat parameter array
      character(len=:), allocatable :: name
      !! Name of the parameter segment
+     class(learnable_layer_type), pointer :: layer => null()
+     !! Layer owning this segment (non-owning; rebuilt with the layout)
   end type parameter_segment
 
   interface
