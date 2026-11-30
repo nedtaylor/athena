@@ -28,7 +28,7 @@ contains
     if(delta%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = delta%is_forward
-       output%operation = 'huber'
+       call set_operation(output, 'huber')
        output%left_operand => canonical(delta)
     end if
     b_array => delta%create_result([1, 1])

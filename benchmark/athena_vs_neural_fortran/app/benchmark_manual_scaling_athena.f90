@@ -81,6 +81,7 @@ program benchmark_manual_scaling_athena
                 ! loop does not accumulate expression history.
                 call loss%release_expression()
                 nullify(loss)
+                call net%discard_forward_history()
              end do
           end do
           times(r) = wall_time() - t0

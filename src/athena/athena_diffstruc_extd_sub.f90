@@ -168,7 +168,7 @@ contains
     if(input%requires_grad .or. bias%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward .or. bias%is_forward
-       output%operation = 'add_bias'
+       call set_operation(output, 'add_bias')
        output%left_operand => canonical(input)
        output%right_operand => canonical(bias)
     end if
@@ -298,7 +298,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'piecewise'
+       call set_operation(output, 'piecewise')
        output%left_operand => canonical(input)
     end if
     b_array => input%create_result([2, 1])
@@ -382,7 +382,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'softmax'
+       call set_operation(output, 'softmax')
        output%left_operand => canonical(input)
     end if
 
@@ -498,7 +498,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'swish'
+       call set_operation(output, 'swish')
        output%left_operand => canonical(input)
     end if
     b_array => input%create_result([1, 1])
@@ -578,7 +578,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'softplus'
+       call set_operation(output, 'softplus')
        output%left_operand => canonical(input)
     end if
 
@@ -657,7 +657,7 @@ contains
     if(softmax%requires_grad .or. gradient%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = softmax%is_forward .or. gradient%is_forward
-       output%operation = 'softmax_reverse'
+       call set_operation(output, 'softmax_reverse')
        output%left_operand => canonical(softmax)
        output%right_operand => canonical(gradient)
     end if

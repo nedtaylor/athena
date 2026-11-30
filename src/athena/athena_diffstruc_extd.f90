@@ -1,7 +1,8 @@
 module athena__diffstruc_extd
   !! Module for extended differential structure types for Athena
   use coreutils, only: real32
-  use diffstruc, only: array_type, canonical, gemm, context_of, get_num_threads
+  use diffstruc, only: array_type, canonical, gemm, context_of, get_num_threads, &
+       set_operation
   use athena__misc_types, only: facets_type
 #ifdef _OPENMP
   use omp_lib, only: omp_set_num_threads

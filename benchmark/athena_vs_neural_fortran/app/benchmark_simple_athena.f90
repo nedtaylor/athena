@@ -47,6 +47,7 @@ program benchmark_simple_athena
      call network%update()
      call loss%release_expression()
      nullify(loss)
+     call network%discard_forward_history()
   end do
   t1 = wall_time()
   call cpu_time(cpu1)

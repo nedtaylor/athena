@@ -123,7 +123,7 @@ contains
     if(input%requires_grad .or. params%requires_grad)then
        output%self%requires_grad = .true.
        output%self%is_forward = input%is_forward .or. params%is_forward
-       output%self%operation = 'batchnorm'
+       call set_operation(output%self, 'batchnorm')
        output%self%left_operand => canonical(input)
        output%self%right_operand => canonical(params)
     end if

@@ -61,6 +61,7 @@ program benchmark_sine_athena
      ! iterations do not accumulate expression history.
      call loss%release_expression()
      nullify(loss)
+     call network%discard_forward_history()
   end do
   t1 = wall_time()
   call cpu_time(cpu1)

@@ -44,7 +44,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'avgpool'
+       call set_operation(output, 'avgpool')
        output%left_operand => canonical(input)
     end if
 
@@ -172,7 +172,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'avgpool'
+       call set_operation(output, 'avgpool')
        output%left_operand => canonical(input)
     end if
 
@@ -323,7 +323,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'avgpool3d'
+       call set_operation(output, 'avgpool3d')
        output%left_operand => canonical(input)
     end if
 
@@ -453,7 +453,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'maxpool'
+       call set_operation(output, 'maxpool')
        output%left_operand => canonical(input)
     end if
 
@@ -594,7 +594,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'maxpool'
+       call set_operation(output, 'maxpool')
        output%left_operand => canonical(input)
     end if
 
@@ -763,7 +763,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'maxpool3d'
+       call set_operation(output, 'maxpool3d')
        output%left_operand => canonical(input)
     end if
 

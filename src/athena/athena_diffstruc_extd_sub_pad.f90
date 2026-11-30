@@ -1248,7 +1248,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'pad'
+       call set_operation(output, 'pad')
        output%left_operand => canonical(input)
     end if
 
@@ -1411,7 +1411,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'pad'
+       call set_operation(output, 'pad')
        output%left_operand => canonical(input)
     end if
 
@@ -1612,7 +1612,7 @@ contains
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'pad'
+       call set_operation(output, 'pad')
        output%left_operand => canonical(input)
     end if
 

@@ -51,7 +51,7 @@ contains
     if(vertex_features%requires_grad .or. edge_features%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = vertex_features%is_forward .or. edge_features%is_forward
-       c%operation = 'duvenaud_propagate'
+       call set_operation(c, 'duvenaud_propagate')
        c%left_operand => canonical(vertex_features)
        c%right_operand => canonical(edge_features)
     end if
@@ -218,7 +218,7 @@ contains
     if(a%requires_grad .or. weight%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward .or. weight%is_forward
-       c%operation = 'duvenaud_update'
+       call set_operation(c, 'duvenaud_update')
        c%right_operand => canonical(a)
        c%left_operand => canonical(weight)
     end if
