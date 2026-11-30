@@ -6,10 +6,10 @@ submodule(athena__container_layer) athena__container_layer_submodule
   !! This also provides the initialisation of the list of layer types
   !! that can be used for reading layers into a network model from a file.
   use athena__base_layer, only: learnable_layer_type
-  use athena__actv_layer, only: read_actv_layer, create_from_onnx_actv_layer
   use athena__block_layer, only: read_block_layer
   use athena__add_layer, only: read_add_layer
   use athena__concat_layer, only: read_concat_layer
+  use athena__actv_layer, only: read_actv_layer, create_from_onnx_actv_layer
   use athena__avgpool1d_layer, only: read_avgpool1d_layer
   use athena__avgpool2d_layer, only: read_avgpool2d_layer
   use athena__avgpool3d_layer, only: read_avgpool3d_layer
@@ -137,7 +137,6 @@ contains
          read_layer_container('batchnorm3d', read_batchnorm3d_layer), &
          read_layer_container('block', read_block_layer), &
          read_layer_container('concat', read_concat_layer), &
-         read_layer_container('block', read_block_layer), &
          read_layer_container('conv1d', read_conv1d_layer), &
          read_layer_container('conv2d', read_conv2d_layer), &
          read_layer_container('conv3d', read_conv3d_layer), &
