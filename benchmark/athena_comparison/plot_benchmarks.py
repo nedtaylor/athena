@@ -15,7 +15,7 @@ from matplotlib.lines import Line2D
 from matplotlib.legend_handler import HandlerTuple
 
 
-def read_rows(paths, metric, benchmark_filter, style_by=None):
+def read_rows(paths, metric, benchmark_filter, style_by=None, group_by_threads=False):
     """Return {benchmark: {series_label: [(params, metric, style_value)]}}."""
     grouped = defaultdict(lambda: defaultdict(list))
     for path in paths:
@@ -58,9 +58,14 @@ def read_rows(paths, metric, benchmark_filter, style_by=None):
                     library = (row.get("library") or "").strip() or "unknown"
                     device = (row.get("device") or "").strip()
                     threads = (row.get("threads") or "").strip()
-                    if threads:
+                    # Only fold threads into the system label when explicitly
+                    # requested (legacy behavior); otherwise it is a free
+                    # dimension available to --style-by.
+                    if group_by_threads and threads:
                         unit = "thread" if threads == "1" else "threads"
                         threads = f"{threads} {unit}"
+                    else:
+                        threads = ""
                     details = [part for part in (device, threads) if part]
                     label = (
                         f"{library} ({', '.join(details)})" if details else library
@@ -98,7 +103,7 @@ def _linestyle_sequence(n):
         i += 1
     return base + extra[: n - len(base)]
 
-def plot(grouped, metric, output, show, style_by=None, ylim=None):
+def plot(grouped, metric, output, style_by=None):
     benchmarks = sorted(grouped)
     if not benchmarks:
         print("No plottable rows found (missing params or metric).", file=sys.stderr)
@@ -152,8 +157,6 @@ def plot(grouped, metric, output, show, style_by=None, ylim=None):
                 ys = [v for _, v in sorted_points]
                 ax.loglog(xs, ys, marker=marker, color=color)
 
-        if ylim:
-            ax.set_ylim(ylim)
         ax.set_title(benchmark)
         ax.set_xlabel("Parameters")
         ax.set_ylabel(metric)
@@ -229,10 +232,7 @@ def plot(grouped, metric, output, show, style_by=None, ylim=None):
         os.makedirs(parent, exist_ok=True)
     fig.savefig(output, dpi=150)
     print(f"Wrote {output}")
-    if show:
-        plt.show()
-    else:
-        plt.close(fig)
+    plt.close(fig)
     return 0
 
 
@@ -255,29 +255,32 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output", default="results/benchmarks.png", help="output image path"
     )
-    parser.add_argument("--show", action="store_true", help="show the figure")
     parser.add_argument(
         "--style-by",
         default=None,
         help="column used to vary linestyle per unique value (e.g. batch_size)",
     )
     parser.add_argument(
-        "--ylim",
-        nargs=2,
-        type=float,
-        default=None,
-        metavar=("YMIN", "YMAX"),
-        help="override y-axis limits (useful if one series is much slower)",
+        "--group-by-threads",
+        action="store_true",
+        help=(
+            "append the 'threads' column to the system label (legacy behavior); "
+            "by default threads is independent and can be used via --style-by"
+        ),
     )
     return parser
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    grouped = read_rows(args.csv, args.metric, args.benchmark, args.style_by)
-    return plot(
-        grouped, args.metric, args.output, args.show, args.style_by, args.ylim
+    grouped = read_rows(
+        args.csv,
+        args.metric,
+        args.benchmark,
+        args.style_by,
+        args.group_by_threads,
     )
+    return plot(grouped, args.metric, args.output, args.style_by)
 
 
 if __name__ == "__main__":

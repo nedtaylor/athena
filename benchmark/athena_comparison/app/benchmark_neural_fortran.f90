@@ -73,7 +73,7 @@ program benchmark_neural_fortran
      row%params = net%get_num_params()
      row%batch = 32
      row%samples = n_train
-     row%steps = 1563
+     row%steps = 1562
      row%repeats = 1
      row%train_s = real(count1-count0, real64) / real(rate, real64)
      row%cpu_s = real(t1-t0, real64)
