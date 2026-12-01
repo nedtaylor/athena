@@ -14,12 +14,13 @@ TABLE_ORDER = [
     "dense_scaling",
     "batch_scaling",
     "manual_scaling",
+    "pinn_scaling",
     "dense_mnist",
     "mnist",
     "simple",
     "sine",
 ]
-SCALING = {"dense_scaling", "batch_scaling", "manual_scaling"}
+SCALING = {"dense_scaling", "batch_scaling", "manual_scaling", "pinn_scaling"}
 
 
 def warn(message):
@@ -150,9 +151,22 @@ def ordered_libraries(configs):
 def render_scaling(benchmark, configs):
     batch_table = benchmark == "batch_scaling"
     libraries = ordered_libraries(configs)
-    has_relative = any(
+    if benchmark == "pinn_scaling":
+        pytorch_labels = [
+            label
+            for label in libraries
+            if label.split(" (", 1)[0].startswith("pytorch")
+        ]
+        relative_label = pytorch_labels[0] if pytorch_labels else None
+        relative_header = (
+            f"relative ({relative_label} / athena)" if relative_label else None
+        )
+    else:
+        relative_label = "neural-fortran"
+        relative_header = "relative (nf / athena)"
+    has_relative = relative_label is not None and any(
         by_library.get("athena") is not None
-        and by_library.get("neural-fortran") is not None
+        and by_library.get(relative_label) is not None
         for by_library in configs.values()
     )
     header = ["depth", "width", "params"]
@@ -160,7 +174,7 @@ def render_scaling(benchmark, configs):
         header += ["batch", "steps"]
     header += [f"{library} (s)" for library in libraries]
     if has_relative:
-        header.append("relative (nf / athena)")
+        header.append(relative_header)
 
     rows = []
     for key, by_library in configs.items():
@@ -175,13 +189,13 @@ def render_scaling(benchmark, configs):
         if has_relative:
             relative = ""
             athena_row = by_library.get("athena")
-            neural_row = by_library.get("neural-fortran")
-            if athena_row is not None and neural_row is not None:
+            other_row = by_library.get(relative_label)
+            if athena_row is not None and other_row is not None:
                 athena = to_float(athena_row.get("train_s"))
-                neural = to_float(neural_row.get("train_s"))
-                if athena and neural is not None:
+                other = to_float(other_row.get("train_s"))
+                if athena and other is not None:
                     digits = 3 if batch_table else 2
-                    relative = f"{neural / athena:.{digits}f}"
+                    relative = f"{other / athena:.{digits}f}"
             cells.append(relative)
         rows.append(cells)
     return render_table(header, rows)

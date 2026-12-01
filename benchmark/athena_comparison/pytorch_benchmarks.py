@@ -70,6 +70,24 @@ DENSE_EPOCHS = 4
 BATCH_EPOCHS = 4
 BATCH_SAMPLES = NUM_SAMPLES * BATCH_EPOCHS
 
+PINN_CONFIGS = [
+    (4, 8),
+    (4, 16),
+    (4, 32),
+    (4, 50),
+    (4, 64),
+    (4, 128),
+    (2, 50),
+    (6, 50),
+    (8, 50),
+]
+PINN_N_F = 1000
+PINN_N_0 = 200
+PINN_N_B = 200
+PINN_POINTS = PINN_N_F + PINN_N_0 + 2 * PINN_N_B
+PINN_EPOCHS = 100
+PINN_NU = float(np.float32(0.01) / np.float32(np.pi))
+
 
 # ---------------------------------------------------------------------------
 # Device and timing helpers
@@ -153,6 +171,75 @@ def get_scaling_data(device: str):
     if device not in _SCALING_CACHE:
         _SCALING_CACHE[device] = tuple(t.to(device) for t in generate_scaling_data())
     return _SCALING_CACHE[device]
+
+
+def build_pinn(depth: int, width: int) -> nn.Sequential:
+    layers = []
+    in_features = 2
+    for _ in range(depth):
+        layers.append(nn.Linear(in_features, width))
+        layers.append(nn.Tanh())
+        in_features = width
+    layers.append(nn.Linear(in_features, 1))
+    model = nn.Sequential(*layers)
+    for layer in model:
+        if isinstance(layer, nn.Linear):
+            nn.init.kaiming_uniform_(
+                layer.weight, mode="fan_in", nonlinearity="tanh"
+            )
+            layer.bias.data.fill_(1)
+    return model
+
+
+def generate_pinn_data():
+    """Deterministic PINN data from the Fortran 31-bit LCG, as float32."""
+    modulus = 2147483648
+    scale = np.float32(2147483648.0)
+    two = np.float32(2.0)
+    one = np.float32(1.0)
+
+    xf = np.empty((PINN_N_F, 2), dtype=np.float32)
+    state = 12345
+    for i in range(PINN_N_F):
+        state = (state * 1103515245 + 12345) % modulus
+        xf[i, 0] = two * np.float32(state) / scale - one
+        state = (state * 1103515245 + 12345) % modulus
+        xf[i, 1] = np.float32(state) / scale
+
+    idx = np.arange(PINN_N_0, dtype=np.float32)
+    x0 = idx * two / np.float32(PINN_N_0 - 1) - one
+    t0 = np.zeros_like(x0)
+    # Evaluate sin in float64 on the float32 argument, matching gfortran's
+    # single-precision sin path exactly for this data.
+    u0 = -np.sin((np.float32(np.pi) * x0).astype(np.float64)).astype(np.float32)
+
+    tb = np.arange(PINN_N_B, dtype=np.float32) / np.float32(PINN_N_B - 1)
+    xb_left = np.full(PINN_N_B, -1.0, dtype=np.float32)
+    xb_right = np.full(PINN_N_B, 1.0, dtype=np.float32)
+
+    return {
+        "X_f": torch.from_numpy(xf),
+        "X_0": torch.from_numpy(np.stack([x0, t0], axis=1)),
+        "u0": torch.from_numpy(u0.reshape(-1, 1)),
+        "X_b_left": torch.from_numpy(np.stack([xb_left, tb], axis=1)),
+        "X_b_right": torch.from_numpy(np.stack([xb_right, tb], axis=1)),
+    }
+
+
+_PINN_CACHE = {}
+
+
+def get_pinn_data(device: str):
+    if device not in _PINN_CACHE:
+        tensors = generate_pinn_data()
+        _PINN_CACHE[device] = {
+            "X_f": tensors["X_f"].to(device).requires_grad_(True),
+            "X_0": tensors["X_0"].to(device),
+            "u0": tensors["u0"].to(device),
+            "X_b_left": tensors["X_b_left"].to(device),
+            "X_b_right": tensors["X_b_right"].to(device),
+        }
+    return _PINN_CACHE[device]
 
 
 def load_mnist_split(path: str, rows: int):
@@ -243,6 +330,63 @@ def time_manual(model, x, y, lr, device):
     return timed(train, device)
 
 
+def pinn_loss(model, data):
+    """Burgers composite loss: PDE residual + initial + boundary."""
+    X_f = data["X_f"]
+    x = X_f[:, 0:1]
+    t = X_f[:, 1:2]
+    u = model(torch.cat([x, t], dim=1))
+    ones = torch.ones_like(u)
+    u_x = torch.autograd.grad(
+        u, x, grad_outputs=ones, create_graph=True, retain_graph=True
+    )[0]
+    u_t = torch.autograd.grad(
+        u, t, grad_outputs=ones, create_graph=True, retain_graph=True
+    )[0]
+    u_xx = torch.autograd.grad(
+        u_x, x, grad_outputs=torch.ones_like(u_x), create_graph=True, retain_graph=True
+    )[0]
+
+    f_pred = u_t + u * u_x - PINN_NU * u_xx
+    loss_f = torch.mean(f_pred**2)
+
+    u0_pred = model(data["X_0"])
+    loss_0 = torch.mean((u0_pred - data["u0"]) ** 2)
+
+    u_left = model(data["X_b_left"])
+    u_right = model(data["X_b_right"])
+    loss_b = torch.mean(u_left**2) + torch.mean(u_right**2)
+    return loss_f + loss_0 + loss_b
+
+
+def time_pinn(model, data, device):
+    """Time 100 full-batch Adam epochs; also return the final loss."""
+    optimizer = torch.optim.Adam(
+        model.parameters(), lr=1e-3, betas=(0.9, 0.999), eps=1e-8
+    )
+    state = {"loss": None}
+
+    def train():
+        model.train()
+        for _ in range(PINN_EPOCHS):
+            optimizer.zero_grad()
+            loss = pinn_loss(model, data)
+            loss.backward()
+            optimizer.step()
+            state["loss"] = float(loss.detach().cpu())
+
+    try:
+        train_s, cpu_s = timed(train, device)
+    except RuntimeError as exc:
+        if device in ("mps", "cuda"):
+            raise RuntimeError(
+                f"PINN training failed on device {device!r}; this protocol "
+                f"requires second-order autograd for u_xx: {exc}"
+            ) from exc
+        raise
+    return train_s, cpu_s, state["loss"]
+
+
 def evaluate(model, x, y, labels, device, batch_size=256):
     criterion = nn.MSELoss()
     model.eval()
@@ -277,6 +421,22 @@ def repeat_training(build_model, train, repeats):
         if cpu_s is not None:
             cpus.append(cpu_s)
     return params, statistics.median(times), median_or_none(cpus)
+
+
+def repeat_pinn(build_model, data, device, repeats):
+    """Fresh seeded PINN per repeat; return median time and last loss."""
+    times, cpus = [], []
+    params = None
+    final_loss = None
+    for _ in range(repeats):
+        torch.manual_seed(42)
+        model = build_model()
+        params = count_parameters(model)
+        train_s, cpu_s, final_loss = time_pinn(model, data, device)
+        times.append(train_s)
+        if cpu_s is not None:
+            cpus.append(cpu_s)
+    return params, statistics.median(times), median_or_none(cpus), final_loss
 
 
 def blank(value):
@@ -378,6 +538,42 @@ def run_manual_scaling(args, device, output):
                 "cpu_s": blank(cpu_s),
                 "samples_per_s": steps / train_s,
                 "us_per_step": 1e6 * train_s / steps,
+            },
+        )
+
+
+def run_pinn_scaling(args, device, output):
+    data = get_pinn_data(device)
+    for depth, width in PINN_CONFIGS:
+        expected = (depth - 1) * width**2 + (depth + 3) * width + 1
+        params, train_s, cpu_s, final_loss = repeat_pinn(
+            lambda: build_pinn(depth, width).to(device),
+            data,
+            device,
+            args.repeats,
+        )
+        if params != expected:
+            raise RuntimeError(
+                f"PINN parameter count mismatch for depth={depth}, width={width}: "
+                f"{params} != {expected}"
+            )
+        emit_row(
+            output,
+            {
+                "benchmark": "pinn_scaling",
+                "library": "pytorch",
+                "device": device,
+                "depth": depth,
+                "width": width,
+                "params": params,
+                "batch": 1,
+                "samples": PINN_POINTS,
+                "steps": PINN_EPOCHS,
+                "repeats": args.repeats,
+                "train_s": train_s,
+                "cpu_s": blank(cpu_s),
+                "samples_per_s": PINN_POINTS * PINN_EPOCHS / train_s,
+                "test_loss": final_loss,
             },
         )
 
@@ -639,6 +835,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("dense-scaling", "dense depth/width scaling sweep"),
         ("batch-scaling", "dense batch-size sweep"),
         ("manual-scaling", "dense batch-1 manual forward/backward/update sweep"),
+        ("pinn-scaling", "Burgers PINN depth/width scaling sweep"),
         ("dense-mnist", "one-epoch fully connected MNIST"),
         ("mnist", "one-epoch convolutional MNIST"),
         ("simple", "simple function fit"),
@@ -663,6 +860,7 @@ def main(argv=None) -> int:
         "dense-scaling": run_dense_scaling,
         "batch-scaling": run_batch_scaling,
         "manual-scaling": run_manual_scaling,
+        "pinn-scaling": run_pinn_scaling,
         "dense-mnist": run_dense_mnist,
         "mnist": run_mnist,
         "simple": run_simple,
@@ -682,6 +880,7 @@ def main(argv=None) -> int:
             "dense-scaling",
             "batch-scaling",
             "manual-scaling",
+            "pinn-scaling",
         ]:
             commands[name](args, device, output)
         if mnist_available(args.data_dir):
