@@ -55,6 +55,7 @@ program mnist_example
   integer, allocatable, dimension(:) :: labels, test_labels
   real(real32), allocatable, dimension(:,:) :: input_labels, val_labels
   character(1024) :: train_file, test_file
+  integer :: start_time, end_time, rate
 
   ! neural network size and shape variables
   integer, parameter :: num_classes = 10    ! Number of output classes
@@ -198,6 +199,9 @@ program mnist_example
      val_labels(test_labels(i),i) = 1._real32
   end do
 
+
+  ! get time start for calculating training time
+  call system_clock(start_time, rate)
   write(6,*) "Starting training..."
   call network%train(input_images, input_labels, num_epochs, batch_size, &
        plateau_threshold = plateau_threshold, &
@@ -205,6 +209,9 @@ program mnist_example
        batch_print_step = batch_print_step, verbose = verbosity, &
        val_input = test_images, val_output = val_labels &
   )
+  call system_clock(end_time)
+  write(6,*) "Training finished"
+  write(6,'("Training time=",F0.5)') real( end_time - start_time ) / real( rate )
 
 
   !-----------------------------------------------------------------------------

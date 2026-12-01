@@ -18,6 +18,8 @@ program benchmark_dense_mnist_athena
   use athena, only: network_type, full_layer_type, sgd_optimiser_type
   use mnist_data, only: load_mnist
   use bench_timer, only: wall_time
+  use bench_output, only: bench_csv_row, parse_output_argument, open_csv, &
+       first_positional_argument
   implicit none
 
   integer, parameter :: n_train = 49984
@@ -34,9 +36,13 @@ program benchmark_dense_mnist_athena
   integer :: i, seed_size
   integer, allocatable :: seed(:)
   real(real64) :: t0, t1, cpu0, cpu1
+  character(len=1024) :: output_path
+  integer :: csv_unit
+  logical :: write_csv
+  type(bench_csv_row) :: row
 
-  dir = '../../../MNIST-txt'
-  if(command_argument_count() >= 1) call get_command_argument(1, dir)
+  call first_positional_argument(dir)
+  if(len_trim(dir) == 0) dir = '../../../MNIST-txt'
 
   call load_mnist(trim(dir), n_train, x_train, labels_train, x_test, labels_test)
 
@@ -68,10 +74,14 @@ program benchmark_dense_mnist_athena
   if(net%get_num_params() /= expected_params) &
        error stop "dense MNIST: unexpected Athena parameter count"
 
+  call parse_output_argument(output_path)
+  write_csv = len_trim(output_path) > 0
+  if(write_csv) call open_csv(csv_unit, trim(output_path))
+
   call cpu_time(cpu0)
   t0 = wall_time()
   call net%train(x_train, y_train, 1, 32, &
-       shuffle_batches=.true., early_stopping=.false., verbose=0)
+       shuffle_batches=.true., early_stopping=.false., verbose=-1)
   t1 = wall_time()
   call cpu_time(cpu1)
 
@@ -83,4 +93,22 @@ program benchmark_dense_mnist_athena
        & " cpu_s=",F10.4," samples_per_s=",F12.1," test_acc=",F7.4, &
        & " params=",I0)') t1 - t0, cpu1 - cpu0, &
   real(n_train, real64) / (t1 - t0), net%accuracy_val, net%get_num_params()
+
+  if(write_csv) then
+     row%benchmark = 'dense_mnist'
+     row%library = 'athena'
+     row%device = 'cpu'
+     row%params = net%get_num_params()
+     row%batch = 32
+     row%samples = n_train
+     row%steps = 1562
+     row%repeats = 1
+     row%train_s = t1 - t0
+     row%cpu_s = cpu1 - cpu0
+     row%samples_per_s = real(n_train, real64) / (t1 - t0)
+     row%test_acc = net%accuracy_val
+     row%test_loss = net%loss_val
+     call row%write(csv_unit)
+     close(csv_unit)
+  end if
 end program benchmark_dense_mnist_athena

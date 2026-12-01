@@ -11,6 +11,8 @@ program benchmark_dense_mnist_neural_fortran
   use nf, only: network, input, dense, relu, softmax, sgd, mse, label_digits
   use mnist_data, only: load_mnist
   use bench_timer, only: wall_time
+  use bench_output, only: bench_csv_row, parse_output_argument, open_csv, &
+       first_positional_argument
   implicit none
 
   integer, parameter :: n_train = 49984
@@ -26,9 +28,13 @@ program benchmark_dense_mnist_neural_fortran
   integer :: i, seed_size, good
   integer, allocatable :: seed(:)
   real(real64) :: t0, t1, cpu0, cpu1
+  character(len=1024) :: output_path
+  integer :: csv_unit
+  logical :: write_csv
+  type(bench_csv_row) :: row
 
-  dir = '../../../MNIST-txt'
-  if(command_argument_count() >= 1) call get_command_argument(1, dir)
+  call first_positional_argument(dir)
+  if(len_trim(dir) == 0) dir = '../../../MNIST-txt'
 
   call load_mnist(trim(dir), n_train, x_train, labels_train, x_test, labels_test)
   allocate(labels_train_real(n_train), labels_test_real(size(x_test,2)))
@@ -59,6 +65,10 @@ program benchmark_dense_mnist_neural_fortran
   ! zero, so this update leaves the weights unchanged.
   call net%update(optimizer=optimizer, batch_size=32)
 
+  call parse_output_argument(output_path)
+  write_csv = len_trim(output_path) > 0
+  if(write_csv) call open_csv(csv_unit, trim(output_path))
+
   call cpu_time(cpu0)
   t0 = wall_time()
   call net%train(x_train, y_train, 32, 1, &
@@ -78,4 +88,21 @@ program benchmark_dense_mnist_neural_fortran
        & " params=",I0)') t1 - t0, cpu1 - cpu0, &
   real(n_train, real64) / (t1 - t0), &
   real(good, real64) / real(size(x_test,2), real64), net%get_num_params()
+
+  if(write_csv) then
+     row%benchmark = 'dense_mnist'
+     row%library = 'neural-fortran'
+     row%device = 'cpu'
+     row%params = net%get_num_params()
+     row%batch = 32
+     row%samples = n_train
+     row%steps = 1562
+     row%repeats = 1
+     row%train_s = t1 - t0
+     row%cpu_s = cpu1 - cpu0
+     row%samples_per_s = real(n_train, real64) / (t1 - t0)
+     row%test_acc = real(good, real64) / real(size(x_test,2), real64)
+     call row%write(csv_unit)
+     close(csv_unit)
+  end if
 end program benchmark_dense_mnist_neural_fortran

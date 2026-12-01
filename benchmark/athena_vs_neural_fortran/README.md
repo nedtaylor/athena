@@ -602,3 +602,49 @@ runs after the release-order fix were about 2.81–3.20 ms (Athena) and 0.30 ms
 Athena's peak RSS for this run was 3.7 MB. The final MSE depends on
 initialisation and is not a convergence claim. The timed work is the same
 number of samples, layers, batch size and effective optimiser steps.
+
+## PyTorch equivalents and plotting
+
+The Fortran benchmark apps also accept `--output PATH` to append their
+`RESULT`-derived rows to a CSV file, and the `run*.sh` scripts honour an
+`OUTPUT` environment variable (for example
+`OUTPUT=results/fortran.csv ./run_dense.sh`). The CSV header is written only
+when the file is missing or empty.
+
+`pytorch_benchmarks.py` implements the same protocols with PyTorch on CPU,
+MPS or CUDA. It writes rows to the same CSV schema and prints `RESULT`
+key=value lines. `--device` accepts `cpu`, `mps`, `cuda` or `auto` (which
+prefers MPS, then CUDA, then CPU), `--output` defaults to
+`results/pytorch_<device>.csv`, `--repeats` controls the scaling sweeps
+(default 3, median reported) and `--threads` sets the PyTorch CPU thread count
+(default 1). The `simple`, `sine` and MNIST commands run once.
+
+```sh
+./run_pytorch_cpu.sh
+./run_pytorch_gpu.sh                 # DEVICE=auto by default
+DEVICE=mps ./run_pytorch_gpu.sh      # force MPS
+```
+
+Both wrappers accept `OUTPUT` and `MNIST_DIR` overrides. MNIST commands are
+skipped with a message when the text data files are absent.
+
+Plot one or more result files with:
+
+```sh
+python3 plot_benchmarks.py results/*.csv --output results/benchmarks.png
+```
+
+The plot script groups rows into one subplot per `benchmark`, plots `params`
+against `samples_per_s` (override with `--metric`), and labels each line by
+`library` and, when present, `device` and the thread count (for example
+`pytorch (cpu, 4 threads)`). Older CSVs without a `threads` column keep the
+`library (device)` label.
+
+Shared CSV columns:
+
+```text
+benchmark,library,device,threads,depth,width,params,batch,samples,steps,repeats,train_s,cpu_s,samples_per_s,steps_per_s,us_per_step,test_acc,test_loss,test_mse,final_mse
+```
+
+The `threads` column records the configured OpenMP thread count for Fortran
+rows and `torch.get_num_threads()` for PyTorch rows.
