@@ -303,7 +303,7 @@ contains
 
           ! Print batch results
           !---------------------------------------------------------------------
-          if(abs(verbose_).gt.0.and.&
+          if(verbose_.gt.0.and.&
                (batch.eq.1.or.abs(mod(batch,batch_print_step_)).lt.1.E-6))then
              loss_str = format_training_real( &
                   avg_loss / real(batch, real32), print_precision_, &
