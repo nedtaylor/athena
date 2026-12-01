@@ -1,4 +1,4 @@
-# Athena vs neural-fortran benchmarks
+# Athena vs neural-fortran and PyTorch benchmarks
 
 Matched training-time comparisons between athena, neural-fortran and PyTorch.
 The dense pairs use identical architectures, data and optimiser-step counts,
@@ -6,6 +6,10 @@ with 2:1 learning rates to match effective gradients. Timing covers the
 training call only; app-level construction, data loading and evaluation are
 excluded, but athena's internal input copy remains inside the timed call, so
 its numbers are conservative.
+
+The suite also includes an athena-vs-PyTorch physics-informed neural network
+(PINN) benchmark for the 1D Burgers equation. neural-fortran has no PINN
+implementation, so that protocol compares only athena with PyTorch.
 
 The convolutional MNIST pair is the documented near-match: athena runs 1,563
 ceil-based batches against neural-fortran's 1,562, at the same nominal learning
@@ -23,6 +27,7 @@ by default, and the CSV `threads` column records the actual count for every row.
 | `dense_scaling` | Dense depth/width sweep, 256 steps, synthetic 784 x 2,048 data | Arithmetic throughput, not convergence |
 | `batch_scaling` | Four architectures x batch sizes 1-32 | 8,192 sample presentations per point |
 | `manual_scaling` | Batch-1 manual loop, 2,048 steps | 16 sizes up to 20M parameters |
+| `pinn_scaling` | Burgers PINN, 100 full-batch epochs, 1,600 points | Athena vs PyTorch only; neither matched nor run under neural-fortran |
 
 ## Run
 
@@ -39,6 +44,7 @@ MNIST_DIR=/path/to/MNIST-txt ./run.sh
 MNIST_DIR=/path/to/MNIST-txt ./run_dense.sh
 ./run_batch_scaling.sh
 ./run_manual_scaling.sh
+./run_pinn_scaling.sh
 ```
 
 Each runner exports `OMP_NUM_THREADS=1` by default. Set `OUTPUT` to append CSV
@@ -55,6 +61,8 @@ PyTorch equivalents:
 DEVICE=mps ./run_pytorch_gpu.sh
 python3 pytorch_benchmarks.py all --device cpu --threads 4 \
   --output results/pytorch_cpu_4t.csv
+python3 pytorch_benchmarks.py pinn-scaling --device cpu \
+  --output results/pinn_pytorch_cpu.csv
 ```
 
 ## Tables and plots
@@ -181,6 +189,29 @@ Median of three repetitions, 2,048 steps per repetition.
 | 2 | 2048 | 5,824,522 | 3.830043 | 9.288147 | 7.778202 | 1.892778 | 2.43 |
 | 2 | 4096 | 20,037,642 | 18.645963 | 36.693172 | 34.426318 | 6.281083 | 1.97 |
 <!-- END table:manual_scaling -->
+
+### PINN scaling
+
+Median of three repetitions, 100 full-batch epochs per repetition. Each epoch
+presents 1,000 collocation points, 200 initial points and 200 points on each
+boundary. Athena and PyTorch use their own weight initialisation, so the final
+composite loss in `test_loss` is indicative only; this is a timing and
+throughput benchmark rather than a convergence comparison. neural-fortran has
+no PINN implementation, so only athena and PyTorch are compared.
+
+<!-- BEGIN table:pinn_scaling -->
+| depth | width | params | athena (s) | pytorch cpu (s) | relative (pytorch cpu / athena) |
+| --- | --- | --- | --- | --- | --- |
+| 4 | 8 | 249 | 0.860763 | 0.182168 | 0.21 |
+| 4 | 16 | 881 | 0.858286 | 0.235797 | 0.27 |
+| 4 | 32 | 3,297 | 1.103150 | 0.328600 | 0.30 |
+| 4 | 50 | 7,851 | 1.979993 | 0.477515 | 0.24 |
+| 4 | 64 | 12,737 | 1.964254 | 0.508752 | 0.26 |
+| 4 | 128 | 50,049 | 3.975759 | 1.077652 | 0.27 |
+| 2 | 50 | 2,751 | 0.628940 | 0.262638 | 0.42 |
+| 6 | 50 | 12,951 | 4.460924 | 0.713752 | 0.16 |
+| 8 | 50 | 18,051 | 8.321531 | 0.963439 | 0.12 |
+<!-- END table:pinn_scaling -->
 
 ### Dense MNIST
 
