@@ -264,6 +264,21 @@ def median_or_none(values):
     return statistics.median(values) if values else None
 
 
+def repeat_training(build_model, train, repeats):
+    """Run a fresh, identically seeded model per repeat; return medians."""
+    times, cpus = [], []
+    params = None
+    for _ in range(repeats):
+        torch.manual_seed(42)
+        model = build_model()
+        params = count_parameters(model)
+        train_s, cpu_s = train(model)
+        times.append(train_s)
+        if cpu_s is not None:
+            cpus.append(cpu_s)
+    return params, statistics.median(times), median_or_none(cpus)
+
+
 def blank(value):
     return "" if value is None else value
 
@@ -277,19 +292,13 @@ def run_dense_scaling(args, device, output):
     x, y = get_scaling_data(device)
     samples, steps = NUM_SAMPLES, 256
     for depth, width in DENSE_CONFIGS:
-        times, cpus = [], []
-        for _ in range(args.repeats):
-            torch.manual_seed(42)
-            model = build_dense_mlp(depth, width).to(device)
-            params = count_parameters(model)
-            train_s, cpu_s = time_batched(
+        params, train_s, cpu_s = repeat_training(
+            lambda: build_dense_mlp(depth, width).to(device),
+            lambda model: time_batched(
                 model, x, y, DENSE_BATCH, DENSE_EPOCHS, 0.001, device
-            )
-            times.append(train_s)
-            if cpu_s is not None:
-                cpus.append(cpu_s)
-        train_s = statistics.median(times)
-        cpu_s = median_or_none(cpus)
+            ),
+            args.repeats,
+        )
         emit_row(
             output,
             {
@@ -315,19 +324,13 @@ def run_batch_scaling(args, device, output):
     for depth, width in BATCH_CONFIGS:
         for batch in BATCH_SIZES:
             steps = BATCH_SAMPLES // batch
-            times, cpus = [], []
-            for _ in range(args.repeats):
-                torch.manual_seed(42)
-                model = build_dense_mlp(depth, width).to(device)
-                params = count_parameters(model)
-                train_s, cpu_s = time_batched(
+            params, train_s, cpu_s = repeat_training(
+                lambda: build_dense_mlp(depth, width).to(device),
+                lambda model: time_batched(
                     model, x, y, batch, BATCH_EPOCHS, 0.001, device
-                )
-                times.append(train_s)
-                if cpu_s is not None:
-                    cpus.append(cpu_s)
-            train_s = statistics.median(times)
-            cpu_s = median_or_none(cpus)
+                ),
+                args.repeats,
+            )
             emit_row(
                 output,
                 {
@@ -353,17 +356,11 @@ def run_manual_scaling(args, device, output):
     x, y = get_scaling_data(device)
     steps = NUM_SAMPLES
     for depth, width in MANUAL_CONFIGS:
-        times, cpus = [], []
-        for _ in range(args.repeats):
-            torch.manual_seed(42)
-            model = build_dense_mlp(depth, width).to(device)
-            params = count_parameters(model)
-            train_s, cpu_s = time_manual(model, x, y, 0.001, device)
-            times.append(train_s)
-            if cpu_s is not None:
-                cpus.append(cpu_s)
-        train_s = statistics.median(times)
-        cpu_s = median_or_none(cpus)
+        params, train_s, cpu_s = repeat_training(
+            lambda: build_dense_mlp(depth, width).to(device),
+            lambda model: time_manual(model, x, y, 0.001, device),
+            args.repeats,
+        )
         emit_row(
             output,
             {

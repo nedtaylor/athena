@@ -3,6 +3,9 @@
 set -e
 cd "$(dirname "$0")"
 MNIST_DIR=${MNIST_DIR:-../../../MNIST-txt}
+# Both libraries run single-threaded so the comparison is reproducible.
+OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
+export OMP_NUM_THREADS
 # Optional CSV destination for the Fortran benchmarks.
 OUTPUT=${OUTPUT:-}
 FLAGS='--profile release --flag "-O3 -fopenmp" --link-flag "-fopenmp"'
@@ -14,6 +17,7 @@ else
    OUTPUT_ARG=
 fi
 
+echo "OMP_NUM_THREADS=$OMP_NUM_THREADS"
 eval fpm run benchmark_simple_athena $FLAGS -- $OUTPUT_ARG
 eval fpm run benchmark_simple_neural_fortran $FLAGS -- $OUTPUT_ARG
 eval fpm run benchmark_sine_athena $FLAGS -- $OUTPUT_ARG
