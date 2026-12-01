@@ -58,6 +58,7 @@ program pinn_burgers_example
   integer :: num_tests = 10, num_epochs = 100, batch_size = 1
   character(32) :: activation_name
   class(*), allocatable :: kernel_initialiser, bias_initialiser
+  integer :: start_time, end_time, rate
 
   integer :: i, j, itmp1, num_params
   real(real32), dimension(:), allocatable :: params
@@ -216,6 +217,9 @@ program pinn_burgers_example
   !-----------------------------------------------------------------------------
   ! training loop
   !-----------------------------------------------------------------------------
+  ! get time start for calculating training time
+  call system_clock(start_time, rate)
+  write(6,*) "Starting training..."
   ! call network%set_batch_size(batch_size)
   do i = 1, num_epochs
      ! forward pass
@@ -233,6 +237,9 @@ program pinn_burgers_example
      call loss%release_expression()
      nullify(loss)
   end do
+  call system_clock(end_time)
+  write(6,*) "Training finished"
+  write(6,'("Training time=",F0.5)') real( end_time - start_time ) / real( rate )
 
 
   !-----------------------------------------------------------------------------

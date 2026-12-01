@@ -16,6 +16,7 @@ program benchmark_manual_scaling_athena
        manual_epochs, manual_steps, num_manual_repeats, count_params, &
        generate_scaling_data, median3
   use bench_timer, only: wall_time
+  use bench_output, only: bench_csv_row, parse_output_argument, open_csv
   implicit none
 
   type(scaling_config_type) :: cfg
@@ -24,6 +25,10 @@ program benchmark_manual_scaling_athena
   real(real64) :: times(num_manual_repeats), train_s
   integer :: c, r, l, seed_size
   integer, allocatable :: seed(:)
+  character(len=1024) :: output_path
+  integer :: csv_unit
+  logical :: write_csv
+  type(bench_csv_row) :: row
 
   allocate(x(input_size, num_samples), y(output_size, num_samples))
   call generate_scaling_data(x, y)
@@ -34,6 +39,11 @@ program benchmark_manual_scaling_athena
 
   ! Target buffer allocated once; only its values are rewritten per step.
   call y_array(1,1)%allocate(array_shape=[output_size, 1], temporary=.false.)
+
+  call parse_output_argument(output_path)
+  write_csv = len_trim(output_path) > 0
+  if(write_csv) write(*,'("Writing CSV output to ",A)') trim(output_path)
+  if(write_csv) call open_csv(csv_unit, trim(output_path))
 
   do c = 1, num_manual_configs
      cfg = manual_configs(c)
@@ -97,5 +107,24 @@ program benchmark_manual_scaling_athena
      num_samples, manual_steps, num_manual_repeats, train_s, &
      real(manual_steps, real64) / train_s, &
      1e6_real64 * train_s / real(manual_steps, real64)
+
+     if(write_csv) then
+        row%benchmark = 'manual_scaling'
+        row%library = 'athena'
+        row%device = 'cpu'
+        row%depth = cfg%depth
+        row%width = cfg%width
+        row%params = count_params(cfg%depth, cfg%width)
+        row%batch = 1
+        row%samples = num_samples
+        row%steps = manual_steps
+        row%repeats = num_manual_repeats
+        row%train_s = train_s
+        row%samples_per_s = real(manual_steps, real64) / train_s
+        row%us_per_step = 1e6_real64 * train_s / real(manual_steps, real64)
+        call row%write(csv_unit)
+     end if
   end do
+
+  if(write_csv) close(csv_unit)
 end program benchmark_manual_scaling_athena

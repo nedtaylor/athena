@@ -4,10 +4,12 @@ program benchmark_athena
   !! Architecture and setting match benchmark_neural_fortran:
   !!   conv2d(32, 3x3, relu) -> maxpool2d(2,2) -> dense(100, relu)
   !!   -> dense(10, softmax), MSE loss, SGD (no momentum), batch 32.
-  use iso_fortran_env, only: real32
+  use iso_fortran_env, only: real32, real64
   use athena, only: network_type, conv2d_layer_type, maxpool2d_layer_type, &
        full_layer_type, sgd_optimiser_type
   use mnist_data, only: load_mnist
+  use bench_output, only: bench_csv_row, parse_output_argument, open_csv, &
+       first_positional_argument
   implicit none
 
   type(network_type) :: net
@@ -20,9 +22,13 @@ program benchmark_athena
   integer :: i, n_train, seed(8)
   integer :: count0, count1, rate
   real :: t0, t1
+  character(len=1024) :: output_path
+  integer :: csv_unit
+  logical :: write_csv
+  type(bench_csv_row) :: row
 
-  dir = '../../../MNIST-txt'
-  if(command_argument_count() >= 1) call get_command_argument(1, dir)
+  call first_positional_argument(dir)
+  if(len_trim(dir) == 0) dir = '../../../MNIST-txt'
   n_train = 50000
 
   seed = 42
@@ -55,6 +61,10 @@ program benchmark_athena
   call net%compile(optimiser = optimiser, loss_method = "mse", &
        batch_size = 32, verbose = -1)
 
+  call parse_output_argument(output_path)
+  write_csv = len_trim(output_path) > 0
+  if(write_csv) call open_csv(csv_unit, trim(output_path))
+
   call cpu_time(t0)
   call system_clock(count0, rate)
   call net%train(x4_train, y_train, 1, 32, &
@@ -67,4 +77,22 @@ program benchmark_athena
   write(*,'("RESULT library=athena train_s=",F8.3," cpu_s=",F8.3, &
        &" test_acc=",F6.4," test_loss=",F8.5)') &
   real(count1-count0)/real(rate), t1-t0, net%accuracy_val, net%loss_val
+
+  if(write_csv) then
+     row%benchmark = 'mnist'
+     row%library = 'athena'
+     row%device = 'cpu'
+     row%params = net%get_num_params()
+     row%batch = 32
+     row%samples = n_train
+     row%steps = 1563
+     row%repeats = 1
+     row%train_s = real(count1-count0, real64) / real(rate, real64)
+     row%cpu_s = real(t1-t0, real64)
+     row%samples_per_s = real(n_train, real64) / row%train_s
+     row%test_acc = net%accuracy_val
+     row%test_loss = net%loss_val
+     call row%write(csv_unit)
+     close(csv_unit)
+  end if
 end program benchmark_athena
