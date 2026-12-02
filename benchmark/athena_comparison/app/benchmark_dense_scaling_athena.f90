@@ -1,5 +1,5 @@
 program benchmark_dense_scaling_athena
-  !! Fully connected depth/width scaling benchmark using Athena.
+  !! Fully connected depth/width scaling benchmark using athena.
   !!
   !! For each (depth, width) configuration: input 784 -> depth hidden
   !! dense(width, relu) layers -> dense(10, softmax). MSE loss, SGD without
@@ -62,7 +62,7 @@ program benchmark_dense_scaling_athena
                batch_size=batch_size, verbose=-1)
 
           if(net%get_num_params() /= count_params(cfg%depth, cfg%width)) &
-               error stop "dense scaling: unexpected Athena parameter count"
+               error stop "dense scaling: unexpected athena parameter count"
 
           t0 = wall_time()
           call net%train(x, y, num_epochs, batch_size, &

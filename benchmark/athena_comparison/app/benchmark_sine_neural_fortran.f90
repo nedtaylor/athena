@@ -2,7 +2,7 @@ program benchmark_sine_neural_fortran
   !! Matched sine-function training benchmark using neural-fortran.
   !!
   !! Same architecture, sampling, MSE loss and iteration count as
-  !! benchmark_sine_athena. Athena uses its mean/2 MSE with learning rate 2;
+  !! benchmark_sine_athena. athena uses its mean/2 MSE with learning rate 2;
   !! this app uses the mean MSE with learning rate 1 for matching gradients.
   use iso_fortran_env, only: real64
   use nf, only: network, input, dense, tanhf, sigmoid, sgd, mse

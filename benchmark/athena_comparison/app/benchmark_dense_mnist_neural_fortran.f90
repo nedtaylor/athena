@@ -2,7 +2,7 @@ program benchmark_dense_mnist_neural_fortran
   !! One-epoch fully connected MNIST benchmark using neural-fortran.
   !!
   !! Same data, architecture and hyperparameters as
-  !! benchmark_dense_mnist_athena. Athena uses its mean/2 MSE with learning
+  !! benchmark_dense_mnist_athena. athena uses its mean/2 MSE with learning
   !! rate 1.0; this app uses the mean MSE with learning rate 0.5 so the
   !! effective gradients stay matched. Lower rates underfit after one epoch
   !! with MSE through a softmax output (the 0.02/0.01 pair measured

@@ -1,5 +1,5 @@
 program benchmark_batch_scaling_athena
-  !! Dense batch-size sweep using Athena's batched train call.
+  !! Dense batch-size sweep using athena's batched train call.
   !!
   !! For each representative architecture: input 784 -> depth hidden
   !! dense(width, relu) layers -> dense(10, softmax), trained with MSE,
@@ -68,7 +68,7 @@ program benchmark_batch_scaling_athena
                   batch_size=bs, verbose=-1)
 
              if(net%get_num_params() /= count_params(cfg%depth, cfg%width)) &
-                  error stop "batch scaling: unexpected Athena parameter count"
+                  error stop "batch scaling: unexpected athena parameter count"
 
              t0 = wall_time()
              call net%train(x, y, batch_epochs, bs, &

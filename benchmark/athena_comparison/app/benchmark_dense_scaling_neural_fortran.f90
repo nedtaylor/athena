@@ -4,8 +4,8 @@ program benchmark_dense_scaling_neural_fortran
   !! Identical protocol to benchmark_dense_scaling_athena: input 784 -> depth
   !! hidden dense(width, relu) layers -> dense(10, softmax), MSE, SGD without
   !! momentum, batch 32, 4 epochs over 2048 samples (256 steps). Only the
-  !! train call is timed. Neural-fortran's MSE is sum/n while Athena's is
-  !! mean/2, so the learning rate here is half of Athena's.
+  !! train call is timed. Neural-fortran's MSE is sum/n while athena's is
+  !! mean/2, so the learning rate here is half of athena's.
   use iso_fortran_env, only: real64
   use nf, only: network, input, dense, relu, softmax, sgd, mse, layer
   use bench_scaling, only: scaling_config_type, configs, num_configs, &

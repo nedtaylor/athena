@@ -1,5 +1,5 @@
 program benchmark_pinn_scaling_athena
-  !! Burgers PINN depth/width scaling benchmark using Athena.
+  !! Burgers PINN depth/width scaling benchmark using athena.
   !!
   !! For each (depth, width) configuration: input (x, t) -> depth hidden
   !! tanh(width) layers -> linear output. The network is trained for 100
@@ -82,7 +82,7 @@ program benchmark_pinn_scaling_athena
 
           if(net%get_num_params() /= &
                count_pinn_params(cfg%depth, cfg%width)) &
-          error stop "pinn scaling: unexpected Athena parameter count"
+          error stop "pinn scaling: unexpected athena parameter count"
 
           t0 = wall_time()
           do epoch = 1, pinn_epochs

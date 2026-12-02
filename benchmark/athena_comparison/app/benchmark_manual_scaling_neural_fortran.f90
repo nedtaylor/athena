@@ -6,8 +6,8 @@ program benchmark_manual_scaling_neural_fortran
   !! hidden dense(width, relu) layers -> dense(10, softmax), MSE, SGD without
   !! momentum, batch 1, manual_epochs full passes over the 2048 samples in
   !! fixed order (no shuffling). Only the manual step loop is timed.
-  !! Neural-fortran's MSE is sum/n while Athena's is mean/2, so the learning
-  !! rate here is half of Athena's.
+  !! Neural-fortran's MSE is sum/n while athena's is mean/2, so the learning
+  !! rate here is half of athena's.
   use iso_fortran_env, only: real64
   use nf, only: network, input, dense, relu, softmax, sgd, mse, layer
   use bench_scaling, only: scaling_config_type, manual_configs, &

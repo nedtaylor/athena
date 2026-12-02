@@ -1090,7 +1090,7 @@ contains
 
 !###############################################################################
   function onnx_to_athena_activation(optype) result(name)
-    !! Convert an ONNX activation op_type string to the Athena activation name
+    !! Convert an ONNX activation op_type string to the athena activation name
     implicit none
     character(*), intent(in) :: optype
     character(64) :: name

@@ -1,9 +1,9 @@
 program benchmark_sine_athena
-  !! Matched sine-function training benchmark using Athena.
+  !! Matched sine-function training benchmark using athena.
   !!
   !! Matches benchmark_sine_neural_fortran: input 1 -> dense 5 tanh ->
   !! dense 1 sigmoid, 100,001 random samples from y = (sin(x)+1)/2 with
-  !! x in [0, 2*pi], MSE loss, SGD learning rate 2, batch 1. Athena's MSE is
+  !! x in [0, 2*pi], MSE loss, SGD learning rate 2, batch 1. athena's MSE is
   !! mean/2, so the doubled rate matches neural-fortran's mean loss with rate 1.
   use iso_fortran_env, only: real32, real64
   use athena, only: network_type, full_layer_type, base_optimiser_type, array_type
