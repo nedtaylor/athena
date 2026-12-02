@@ -288,6 +288,7 @@ contains
 
     type(array_type), pointer :: input, u0_pred, f_pred, u_left_pred, u_right_pred, u
     type(array_type), pointer :: loss_f, loss_0, loss_b
+    type(array_type), dimension(:), allocatable, target :: derivs
 
     ! Find the input layer output; it is the variable the PINN differentiates
     ! with respect to. Mark it as a variable before copying the graph so that
@@ -297,12 +298,14 @@ contains
     call input%set_requires_grad(.true.)
     u => u_tmp(1,1)%duplicate_graph()
 
-    ! set direction (t,x) to compute u_t, u_x, u_xx
-    call input%set_direction([0._real32, 1._real32])
-    call input%set_requires_grad(.true.)
-    u_t => u%grad_forward(input)
+    ! Compute u_t and u_x in one multi-direction forward pass (columns t, x),
+    ! then differentiate u_x once more for u_xx.
+    call input%set_directions(reshape([0._real32, 1._real32, &
+         1._real32, 0._real32], [2, 2]))
+    derivs = u%grad_forward_multi(input)
+    u_t => derivs(1)
+    u_x => derivs(2)
     call input%set_direction([1._real32, 0._real32])
-    u_x => u%grad_forward(input)
     u_xx => u_x%grad_forward(input)
 
     f_pred => u_t + u * u_x - nu * u_xx
