@@ -178,9 +178,9 @@ contains
     !! Constructed graph neural operator layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Effective verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Effective bias flag
     integer :: kernel_hidden_
     !! Effective kernel hidden width
@@ -189,7 +189,9 @@ contains
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Materialised kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
     kernel_hidden_ = num_outputs
     if(present(kernel_hidden)) kernel_hidden_ = kernel_hidden

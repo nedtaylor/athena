@@ -162,16 +162,18 @@ contains
     !! Constructed fixed LNO layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Effective verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Effective bias flag
     class(base_actv_type), allocatable :: activation_
     !! Materialised activation object
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Materialised kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
     if(present(activation))then
