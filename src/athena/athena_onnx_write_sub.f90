@@ -314,7 +314,7 @@ contains
 
     select type(layer)
     class is(learnable_layer_type)
-       if(trim(layer%activation%name) .ne. 'none')then
+       if(.not. layer%activation%is_none)then
           write(output, '("/",A,"/Relu_output_0")') trim(prefix)
        else
           write(output, '("/",A,"/Transpose_1_output_0")') trim(prefix)
@@ -394,7 +394,7 @@ contains
           num_inputs = num_inputs + 1
           write(graph_inputs(num_inputs)%name, &
                '("input_",I0,"_edge_index")') &
-               network%model(layer_id)%layer%id
+          network%model(layer_id)%layer%id
           graph_inputs(num_inputs)%elem_type = 7
           allocate(graph_inputs(num_inputs)%dims(2))
           allocate(graph_inputs(num_inputs)%dim_params(2))
@@ -489,7 +489,7 @@ contains
 
        select type(layer => network%model(layer_id)%layer)
        class is(learnable_layer_type)
-          if(layer%activation%name .ne. 'none')then
+          if(.not. layer%activation%is_none)then
              suffix = '_' // trim(adjustl(layer%activation%name))
           end if
        end select
@@ -691,7 +691,7 @@ contains
           suffix = '_output'
           select type(prev => network%model(input_layer_id)%layer)
           class is(learnable_layer_type)
-             if(prev%activation%name .ne. 'none')then
+             if(.not. prev%activation%is_none)then
                 suffix = '_' // trim(adjustl(prev%activation%name)) // &
                      '_output'
              end if
@@ -726,7 +726,7 @@ contains
     class is(learnable_layer_type)
        call emit_initialisers(layer, trim(node_name), inits, num_inits, &
             max_inits)
-       if(layer%activation%name .ne. 'none')then
+       if(.not. layer%activation%is_none)then
           call emit_activation_node( &
                layer%activation%name, trim(node_name), '', &
                nodes, num_nodes, max_nodes)
@@ -789,7 +789,7 @@ contains
           suffix = '_output'
           select type(prev => network%model(input_layer_id)%layer)
           class is(learnable_layer_type)
-             if(prev%activation%name .ne. 'none')then
+             if(.not. prev%activation%is_none)then
                 suffix = '_' // trim(adjustl(prev%activation%name)) // &
                      '_output'
              end if

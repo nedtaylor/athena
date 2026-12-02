@@ -202,6 +202,11 @@ program test_activations
   do i = 1, size(activation_names)
      deallocate(activation)
      allocate(activation, source=activation_setup(activation_names(i)))
+     if(activation%is_none .neqv. (trim(activation_names(i)).eq.'none'))then
+        success = .false.
+        write(0,*) 'activation has wrong is_none flag for ', &
+             trim(activation_names(i))
+     end if
      if(trim(activation_names(i)).ne.'none')then
         call activation%apply_attributes([scale_attr2])
      end if

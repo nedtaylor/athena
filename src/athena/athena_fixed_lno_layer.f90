@@ -451,7 +451,7 @@ contains
     write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
     write(unit,'(3X,"NUM_MODES = ",I0)') this%num_modes
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -716,12 +716,10 @@ contains
     ! Apply activation
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_replacing_history(ptr)
-    else
+    if(.not.this%activation%is_none)then
        ptr => this%activation%apply(ptr)
-       call this%output(1,1)%assign_replacing_history(ptr)
     end if
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_fixed_lno

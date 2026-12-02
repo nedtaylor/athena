@@ -418,7 +418,7 @@ contains
     write(unit,'(3X,"HIDDEN_SIZE = ",I0)') this%hidden_size
 
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -717,7 +717,7 @@ contains
     ! Apply activation function to activation
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .ne. "none")then
+    if(.not. this%activation%is_none)then
        ptr => this%activation%apply(ptr)
     end if
     this%hidden_state => ptr

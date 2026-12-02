@@ -455,7 +455,7 @@ contains
     write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
 
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -876,7 +876,7 @@ contains
        end if
     case default
        if(this%use_bias) ptr => ptr + this%params(2)
-       if(trim(this%activation%name) .ne. "none")then
+       if(.not. this%activation%is_none)then
           ptr => this%activation%apply(ptr)
        end if
     end select
