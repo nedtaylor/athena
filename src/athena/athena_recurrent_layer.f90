@@ -146,21 +146,23 @@ contains
     !! Instance of the recurrent layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Whether to use bias
     class(base_actv_type), allocatable :: activation_
     !! Activation function
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 

@@ -246,11 +246,11 @@ contains
     !! Instance of the 3D convolutional layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
     integer :: num_filters_
     !! Number of filters
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Use bias
     character(len=20) :: padding_
     !! Padding
@@ -261,12 +261,14 @@ contains
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 

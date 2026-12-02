@@ -30,7 +30,10 @@ module athena__conv2d_layer
        onnx_node_type, onnx_initialiser_type, onnx_tensor_type
   use athena__misc_types, only: base_actv_type, base_init_type
   use diffstruc, only: array_type
-  use athena__diffstruc_extd, only: conv2d, add_bias
+  use athena__diffstruc_extd, only: conv2d, add_bias, add_bias_relu, &
+       add_bias_tanh
+  use athena__fused_activation, only: fused_activation_kind, fused_none, &
+       fused_relu, fused_tanh
   use athena__initialiser_data, only: data_init_type
   implicit none
 
@@ -43,6 +46,8 @@ module athena__conv2d_layer
 
   type, extends(conv_layer_type) :: conv2d_layer_type
      !! Type for 2D convolutional layer with overloaded procedures
+     integer, private :: fused_actv = fused_none
+     !! Fused epilogue selection (none, ReLU or tanh)
    contains
      procedure, pass(this) :: set_hyperparams => set_hyperparams_conv2d
      !! Set hyperparameters for 2D convolutional layer
@@ -163,11 +168,11 @@ contains
     !! Instance of the 2D convolutional layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
     integer :: num_filters_
     !! Number of filters
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Use bias
     character(len=20) :: padding_
     !! Padding
@@ -178,12 +183,14 @@ contains
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 
@@ -385,6 +392,7 @@ contains
     else
        allocate(this%activation, source=activation)
     end if
+    this%fused_actv = fused_activation_kind(this%activation)
     if(allocated(this%kernel_init)) deallocate(this%kernel_init)
     if(.not.allocated(kernel_initialiser))then
        buffer = get_default_initialiser(this%activation%name)
@@ -815,19 +823,30 @@ contains
     case default
        ptr => conv2d(input(1,1), this%params(1), this%stp, this%dil)
     end select
-    ptr => add_bias(ptr, this%params(2), dim=3, dim_act_on_shape=.true.)
 
-    ! Apply activation function to activation
+    ! The bias and activation are a single graph node for the ReLU and tanh
+    ! epilogues. Every other activation keeps the existing bias-add and
+    ! activation path.
     !---------------------------------------------------------------------------
+    if(this%use_bias .and. &
+         (this%fused_actv == fused_relu .or. &
+          this%fused_actv == fused_tanh))then
+       if(this%fused_actv == fused_tanh)then
+          ptr => add_bias_tanh(ptr, this%params(2), dim=3)
+       else
+          ptr => add_bias_relu(ptr, this%params(2), dim=3)
+       end if
+    else
+       ptr => add_bias(ptr, this%params(2), dim=3, dim_act_on_shape=.true.)
+       if(trim(this%activation%name) .ne. "none")then
+          ptr => this%activation%apply(ptr)
+       end if
+    end if
+
     ! The output record absorbs the activation node, so its pre-activation
     ! operand stays reachable for the reverse pass. No scratch record or
     ! gradient reset is needed: the assignment replaces the old history.
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_replacing_history(ptr)
-    else
-       ptr => this%activation%apply(ptr)
-       call this%output(1,1)%assign_replacing_history(ptr)
-    end if
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_conv2d

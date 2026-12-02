@@ -171,7 +171,7 @@ contains
     ! Local variables
     integer :: verbose_ = 0
     !! Effective verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Effective bias flag
     class(base_actv_type), allocatable :: activation_
     !! Materialised activation object
@@ -179,6 +179,7 @@ contains
     !! Materialised kernel and bias initialisers
 
     if(present(verbose)) verbose_ = verbose
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
     if(present(activation))then

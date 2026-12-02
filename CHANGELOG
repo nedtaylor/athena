@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added softplus activation function
 
 ### Fixed
+- Fixed layer constructors so an omitted USE_BIAS and VERBOSE arguments no longer inherits a previous explicit value
 - Fixed activation layer rank-1 file I/O
 - Fixed DropBlock mask generation, normalisation, and inference-mode handling
 - Fixed shared merge-layer operand handling
