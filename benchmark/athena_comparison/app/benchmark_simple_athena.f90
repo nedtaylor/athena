@@ -1,9 +1,9 @@
 program benchmark_simple_athena
-  !! Matched simple-function training benchmark using Athena.
+  !! Matched simple-function training benchmark using athena.
   !!
   !! Matches benchmark_simple_neural_fortran: input 3 -> dense 5 tanh ->
   !! dense 2 sigmoid, x = [0.2, 0.4, 0.6], y = [0.123456, 0.246802],
-  !! MSE loss, SGD learning rate 2, batch 1. Athena's MSE is mean/2, so the
+  !! MSE loss, SGD learning rate 2, batch 1. athena's MSE is mean/2, so the
   !! doubled rate matches neural-fortran's mean loss with rate 1.
   !! One 501-step pass, timed with a nanosecond wall clock.
   use iso_fortran_env, only: real32, real64

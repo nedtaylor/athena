@@ -564,7 +564,7 @@ contains
        write(unit, '(A)') '  "producerVersion": "2.7.1",'
     else
        write(unit, '(A)') '  "irVersion": "8",'
-       write(unit, '(A)') '  "producerName": "Athena",'
+       write(unit, '(A)') '  "producerName": "athena",'
        write(unit, '(A,A,A)') '  "producerVersion": "', &
             trim(athena__version__), '",'
     end if

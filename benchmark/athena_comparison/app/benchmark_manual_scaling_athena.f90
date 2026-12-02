@@ -73,7 +73,7 @@ program benchmark_manual_scaling_athena
           call net%set_batch_size(1)
 
           if(net%get_num_params() /= count_params(cfg%depth, cfg%width)) &
-               error stop "manual scaling: unexpected Athena parameter count"
+               error stop "manual scaling: unexpected athena parameter count"
 
           t0 = wall_time()
           do epoch = 1, manual_epochs

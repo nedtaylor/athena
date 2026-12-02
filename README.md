@@ -107,7 +107,7 @@ Run the following command in the repository main directory:
 fpm build --profile release
 ```
 
-Athena enables diffstruc's `DIFFSTRUC_FAST_REDUCTION` reduction path through
+athena enables diffstruc's `DIFFSTRUC_FAST_REDUCTION` reduction path through
 the dependency macros in `fpm.toml`. That path is threaded only when OpenMP is
 enabled, so for the fastest build pass the OpenMP flags to both stages:
 

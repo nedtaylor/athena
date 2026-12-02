@@ -26,7 +26,7 @@ module athena__orthogonal_attention_layer
   !! \]
   !!
   !! This layer implements the paper's orthogonal-attention update (Eq. 5) for
-  !! a single-channel input: `Φ diag(softplus(μ)) Φᵀu + u`, followed by Athena's
+  !! a single-channel input: `Φ diag(softplus(μ)) Φᵀu + u`, followed by athena's
   !! affine readout `W` and activation. The paper's pointwise LayerNorm is
   !! degenerate for one channel and is omitted; the paper's FFN is represented
   !! by the readout `W` + activation; `w_V` is a scalar for single-channel input

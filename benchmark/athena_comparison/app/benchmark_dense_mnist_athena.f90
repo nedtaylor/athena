@@ -1,14 +1,14 @@
 program benchmark_dense_mnist_athena
-  !! One-epoch fully connected MNIST benchmark using Athena.
+  !! One-epoch fully connected MNIST benchmark using athena.
   !!
   !! Matches benchmark_dense_mnist_neural_fortran:
   !!   input 784 -> dense(100, relu) -> dense(10, softmax),
   !!   MSE loss, SGD (no momentum), batch 32, one epoch.
   !!
-  !! 49,984 training rows is 1,562 batches of 32, so Athena's ceil-based
+  !! 49,984 training rows is 1,562 batches of 32, so athena's ceil-based
   !! batching and neural-fortran's floor-based batching both take 1,562
-  !! optimiser steps. Athena's MSE is mean/2 while neural-fortran's is sum/n,
-  !! so the Athena learning rate is kept at twice neural-fortran's.
+  !! optimiser steps. athena's MSE is mean/2 while neural-fortran's is sum/n,
+  !! so the athena learning rate is kept at twice neural-fortran's.
   !!
   !! With MSE through a softmax output, lower rates underfit after one epoch
   !! (the 0.02/0.01 pair measured 0.32/0.21 accuracy). The apps use 1.0 and
@@ -72,7 +72,7 @@ program benchmark_dense_mnist_athena
        batch_size=32, verbose=-1)
 
   if(net%get_num_params() /= expected_params) &
-       error stop "dense MNIST: unexpected Athena parameter count"
+       error stop "dense MNIST: unexpected athena parameter count"
 
   call parse_output_argument(output_path)
   write_csv = len_trim(output_path) > 0

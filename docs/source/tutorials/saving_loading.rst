@@ -14,7 +14,7 @@ Why Save Models?
 * **Resume training**: Continue from checkpoints
 * **Interoperability**: Export to ONNX for use with other frameworks
 
-Athena Native Format
+athena Native Format
 --------------------
 
 Saving a Model
@@ -162,7 +162,7 @@ Native Format Details
 File Structure
 ~~~~~~~~~~~~~~
 
-Athena saves models in a human-readable text format with the following structure:
+athena saves models in a human-readable text format with the following structure:
 
 .. code-block:: text
 
@@ -209,7 +209,7 @@ This argument can be set when calling the ``train()`` method.
 ONNX Interoperability
 ----------------------
 
-Athena supports exporting to and importing from ONNX (Open Neural Network Exchange) format for interoperability with other frameworks like PyTorch, TensorFlow, and more.
+athena supports exporting to and importing from ONNX (Open Neural Network Exchange) format for interoperability with other frameworks like PyTorch, TensorFlow, and more.
 Currently, this uses the human-readable .json-like format, so does not provide the binary efficiency benefits of standard ONNX files.
 
 An example of writing and reading ONNX models can be found :git:`here<example/onnx/src/main.f90>`.
@@ -413,7 +413,7 @@ Meanwhile, minor version updates (e.g., 1.0 to 1.1) should maintain compatibilit
 ONNX Version Issues
 ~~~~~~~~~~~~~~~~~~~
 
-* Athena exports to ONNX IR version 8
+* athena exports to ONNX IR version 8
 * Ensure target framework supports this version
 * Some frameworks may need ONNX model conversion
 

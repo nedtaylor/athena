@@ -1,8 +1,8 @@
 module mnist_data
-  !! Reads the plain-text MNIST files shared with the Athena example.
+  !! Reads the plain-text MNIST files shared with the athena example.
   !!
   !! Each line is `label,pixel(1),...,pixel(784)`. Pixels are normalised to
-  !! [0,1] exactly as the Athena MNIST example does.
+  !! [0,1] exactly as the athena MNIST example does.
   use iso_fortran_env, only: real32
   implicit none
   private

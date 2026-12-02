@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build and run the matched Athena and neural-fortran benchmarks.
+# Build and run the matched athena and neural-fortran benchmarks.
 set -e
 cd "$(dirname "$0")"
 MNIST_DIR=${MNIST_DIR:-../../../MNIST-txt}

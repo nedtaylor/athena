@@ -1,5 +1,5 @@
 program benchmark_athena
-  !! One-epoch MNIST training benchmark using Athena.
+  !! One-epoch MNIST training benchmark using athena.
   !!
   !! Architecture and setting match benchmark_neural_fortran:
   !!   conv2d(32, 3x3, relu) -> maxpool2d(2,2) -> dense(100, relu)

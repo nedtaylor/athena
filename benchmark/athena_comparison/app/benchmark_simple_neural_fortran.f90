@@ -2,7 +2,7 @@ program benchmark_simple_neural_fortran
   !! Matched simple-function training benchmark using neural-fortran.
   !!
   !! Same architecture, data, MSE loss and iteration count as
-  !! benchmark_simple_athena. Athena uses its mean/2 MSE with learning rate 2;
+  !! benchmark_simple_athena. athena uses its mean/2 MSE with learning rate 2;
   !! this app uses the mean MSE with learning rate 1 for matching gradients.
   !! One 501-step pass, timed with a nanosecond wall clock.
   use iso_fortran_env, only: real64

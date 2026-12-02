@@ -21,7 +21,7 @@ Orthogonal Attention Layer
 The ``orthogonal_attention_layer_type`` derived type implements the paper's
 orthogonal-attention update (Eq. 5) of Xiao et al., *Improved Operator Learning
 by Orthogonal Attention* (arXiv:2310.12487), for a single-channel input,
-followed by Athena's affine readout and activation. The layer projects the input
+followed by athena's affine readout and activation. The layer projects the input
 onto a learned orthonormal basis, applies a learnable positive gain per mode,
 adds the input residual, and maps the result through a projection and activation:
 
