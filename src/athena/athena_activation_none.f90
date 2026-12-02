@@ -67,6 +67,7 @@ contains
     !! None activation type
 
     this%name = "none"
+    this%is_none = .true.
     this%scale = 1._real32
     this%threshold = 0._real32
     this%apply_scaling = .false.

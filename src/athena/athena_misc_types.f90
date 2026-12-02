@@ -113,6 +113,8 @@ module athena__misc_types
      !! Abstract type for activation functions
      character(10) :: name
      !! Name of the activation function
+     logical :: is_none = .false.
+     !! True only for the identity (none) activation
      real(real32) :: scale = 1._real32
      !! Scale of the activation function
      real(real32) :: threshold

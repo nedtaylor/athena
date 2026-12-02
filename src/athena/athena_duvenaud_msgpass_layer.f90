@@ -676,10 +676,10 @@ contains
          this%num_time_steps + 1
     write(unit,fmt) this%num_edge_features
 
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit, identifier='MESSAGE')
     end if
-    if(this%activation_readout%name .ne. 'none')then
+    if(.not. this%activation_readout%is_none)then
        call this%activation_readout%print_to_unit(unit, identifier='READOUT')
     end if
 
@@ -783,11 +783,7 @@ contains
     if(.not.allocated(this%activation))then
        has_activation = .false.
     else
-       if(trim(this%activation%name).eq."none")then
-          has_activation = .true.
-       else
-          has_activation = .true.
-       end if
+       has_activation = .not.this%activation%is_none
     end if
     do s = 1, size(input,2)
        ptr1 => input(1,s)

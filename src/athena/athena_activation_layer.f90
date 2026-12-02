@@ -289,7 +289,7 @@ contains
     write(fmt,'("(3X,""INPUT_SHAPE ="",",I0,"(1X,I0))")') &
          size(this%input_shape)
     write(unit,fmt) this%input_shape
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 

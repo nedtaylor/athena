@@ -809,7 +809,7 @@ contains
 
     ! Apply activation function to activation
     !---------------------------------------------------------------------------
-    if(trim(this%activation%name) .eq. "none")then
+    if(this%activation%is_none)then
        call this%output(1,1)%assign_replacing_history(ptr)
     else
        ptr => this%activation%apply(ptr)

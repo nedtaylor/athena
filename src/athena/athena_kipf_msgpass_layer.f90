@@ -419,7 +419,7 @@ contains
          this%num_time_steps + 1
     write(unit,fmt) this%num_vertex_features
 
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -948,7 +948,11 @@ contains
           !      this%message(t,s), this%params(t), this%graph(s)%adj_ia &
           ! )
           ptr3 => matmul( this%params(t), ptr2 )
-          ptr1 => this%activation%apply( ptr3 )
+          if(this%activation%is_none)then
+             ptr1 => ptr3
+          else
+             ptr1 => this%activation%apply( ptr3 )
+          end if
        end do
        call this%output(1,s)%zero_grad()
        call this%output(1,s)%assign_replacing_history(ptr1)

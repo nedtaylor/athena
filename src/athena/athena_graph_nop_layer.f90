@@ -487,7 +487,7 @@ contains
     write(unit,'(3X,"COORD_DIM = ",I0)') this%coord_dim
     write(unit,'(3X,"KERNEL_HIDDEN = ",I0)') this%kernel_hidden
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -770,7 +770,9 @@ contains
        end if
 
        ! Step 6: Apply activation
-       ptr4 => this%activation%apply(ptr4)
+       if(.not. this%activation%is_none)then
+          ptr4 => this%activation%apply(ptr4)
+       end if
 
        ! Store output
        call this%output(1,s)%zero_grad()

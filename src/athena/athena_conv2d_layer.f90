@@ -830,7 +830,7 @@ contains
        ptr => add_bias_relu(ptr, this%params(2), dim=3)
     else
        ptr => add_bias(ptr, this%params(2), dim=3, dim_act_on_shape=.true.)
-       if(trim(this%activation%name) .ne. "none")then
+       if(.not. this%activation%is_none)then
           ptr => this%activation%apply(ptr)
        end if
     end if
