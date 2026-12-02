@@ -29,6 +29,9 @@ module athena__full_layer
        onnx_node_type, onnx_initialiser_type, onnx_tensor_type
   use diffstruc, only: array_type, matmul, operator(+)
   use athena__initialiser_data, only: data_init_type
+  use athena__fused_activation, only: fused_activation_kind, fused_none, &
+       fused_relu, fused_softmax
+  use athena__diffstruc_extd, only: add_bias_relu, add_bias_softmax
   implicit none
 
 
@@ -44,6 +47,8 @@ module athena__full_layer
      !! Number of inputs
      integer :: num_outputs
      !! Number of outputs
+     integer, private :: fused_actv = fused_none
+     !! Fused epilogue selection (none, ReLU or softmax)
    contains
      procedure, pass(this) :: get_num_params => get_num_params_full
      !! Get the number of parameters for fully connected layer
@@ -279,6 +284,7 @@ contains
     else
        allocate(this%activation, source=activation)
     end if
+    this%fused_actv = fused_activation_kind(this%activation)
     if(allocated(this%kernel_init)) deallocate(this%kernel_init)
     if(.not.allocated(kernel_initialiser))then
        buffer = get_default_initialiser(this%activation%name)
@@ -849,23 +855,36 @@ contains
 
     ! Generate outputs from weights, biases, and inputs
     !---------------------------------------------------------------------------
-    if(this%use_bias)then
-       ptr => matmul(this%params(1), input(1,1) ) + this%params(2)
-    else
-       ptr => matmul(this%params(1), input(1,1) )
-    end if
+    ptr => matmul(this%params(1), input(1,1))
 
-    ! Apply activation function to activation
+    ! Apply the activation, fusing the bias addition and the activation into a
+    ! single graph node for the supported epilogues.  Every other activation
+    ! keeps the existing bias-add plus activation path.
     !---------------------------------------------------------------------------
+    select case(this%fused_actv)
+    case(fused_relu)
+       if(this%use_bias)then
+          ptr => add_bias_relu(ptr, this%params(2), dim=1)
+       else
+          ptr => this%activation%apply(ptr)
+       end if
+    case(fused_softmax)
+       if(this%use_bias)then
+          ptr => add_bias_softmax(ptr, this%params(2), dim=1)
+       else
+          ptr => this%activation%apply(ptr)
+       end if
+    case default
+       if(this%use_bias) ptr => ptr + this%params(2)
+       if(trim(this%activation%name) .ne. "none")then
+          ptr => this%activation%apply(ptr)
+       end if
+    end select
+
     ! The output record absorbs the activation node, so its pre-activation
     ! operand stays reachable for the reverse pass. No separate scratch record
     ! is needed: assigning the result releases the old output history in place.
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_replacing_history(ptr)
-    else
-       ptr => this%activation%apply(ptr)
-       call this%output(1,1)%assign_replacing_history(ptr)
-    end if
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_full
