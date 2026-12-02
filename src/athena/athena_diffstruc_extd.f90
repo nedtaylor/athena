@@ -15,6 +15,7 @@ module athena__diffstruc_extd
   public :: add_layers, concat_layers
   public :: release_data
   public :: add_bias
+  public :: add_bias_relu, add_bias_softmax
   public :: piecewise, softmax, swish, softplus
   public :: huber
   public :: avgpool1d, avgpool2d, avgpool3d
@@ -87,6 +88,23 @@ module athena__diffstruc_extd
        logical, intent(in), optional :: dim_act_on_shape
        type(array_type), pointer :: output
      end function add_bias
+
+     module function add_bias_relu(input, bias, dim) result(output)
+       !! Add a bias broadcast over dimension dim and apply ReLU
+       class(array_type), intent(in), target :: input
+       class(array_type), intent(in), target :: bias
+       integer, intent(in) :: dim
+       type(array_type), pointer :: output
+     end function add_bias_relu
+
+     module function add_bias_softmax(input, bias, dim) result(output)
+       !! Add a bias broadcast over dimension dim and apply softmax
+       class(array_type), intent(in), target :: input
+       class(array_type), intent(in), target :: bias
+       integer, intent(in) :: dim
+       type(array_type), pointer :: output
+     end function add_bias_softmax
+
   end interface
 
   interface piecewise
