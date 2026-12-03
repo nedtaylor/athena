@@ -10,6 +10,8 @@ module athena
   use athena__io_utils, only: print_version, print_build_info, athena__version__
   use athena__misc_ml, only: shuffle, split, pad_data
   use athena__random, only: random_setup
+  use coreutils, only: get_env_int
+  use athena__threads, only: configure_threads
   use athena__network, only: network_type
   use athena__metrics, only: metric_dict_type
   use graphstruc, only: graph_type, edge_type, vertex_type

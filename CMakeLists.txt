@@ -71,12 +71,10 @@ find_package(Git REQUIRED)
 set(GIT_EXECUTABLE "${GIT_EXECUTABLE}" CACHE FILEPATH "Path to git executable" FORCE)
 include(cmake/CPM.cmake)
 
-# Performance options forwarded to the diffstruc dependency. Fast reductions
-# reassociate the reductions (last-bit change) and are threaded when OpenMP is
-# available.
+# Performance options forwarded to the diffstruc dependency. Deterministic
+# blocked reductions are always enabled; OpenMP is what threads them.
 option(ATHENA_USE_BLAS "Use BLAS in diffstruc" ON)
 option(ATHENA_USE_OPENMP "Enable OpenMP in Athena and diffstruc" ON)
-option(ATHENA_FAST_REDUCTION "Enable diffstruc fast reductions" ON)
 if(ATHENA_USE_BLAS)
   set(USE_BLAS ON CACHE BOOL "Use BLAS in diffstruc" FORCE)
 else()
@@ -86,11 +84,6 @@ if(ATHENA_USE_OPENMP)
   set(USE_OPENMP ON CACHE BOOL "Use OpenMP in diffstruc" FORCE)
 else()
   set(USE_OPENMP OFF CACHE BOOL "Use OpenMP in diffstruc" FORCE)
-endif()
-if(ATHENA_FAST_REDUCTION)
-  set(USE_FAST_REDUCTION ON CACHE BOOL "Enable diffstruc fast reductions" FORCE)
-else()
-  set(USE_FAST_REDUCTION OFF CACHE BOOL "Enable diffstruc fast reductions" FORCE)
 endif()
 
 # add dependencies

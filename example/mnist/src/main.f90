@@ -34,9 +34,6 @@ program mnist_example
   !! - Training: 60,000 images
   !! - Testing: 10,000 images
   !! - Format: 28×28 grayscale, normalized to [0,1]
-#ifdef _OPENMP
-  use omp_lib
-#endif
   use athena
   use constants_mnist, only: real32
   use mnist_example_utils, only: limit_mnist_dataset
@@ -56,6 +53,8 @@ program mnist_example
   real(real32), allocatable, dimension(:,:) :: input_labels, val_labels
   character(1024) :: train_file, test_file
   integer :: start_time, end_time, rate
+  integer :: nthreads
+  type(array_context_type) :: ctx
 
   ! neural network size and shape variables
   integer, parameter :: num_classes = 10    ! Number of output classes
@@ -82,10 +81,7 @@ program mnist_example
   !-----------------------------------------------------------------------------
   call initialise_training_state( &
        "example/mnist/test_job.in", optimiser, metric_dict)
-#ifdef _OPENMP
-  write(*,*) "number of threads:", num_threads
-  call omp_set_num_threads(num_threads)
-#endif
+  call configure_threads(num_threads, ctx, nthreads)
 
 
   !-----------------------------------------------------------------------------
