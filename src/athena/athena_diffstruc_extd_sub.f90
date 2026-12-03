@@ -436,43 +436,98 @@ contains
     end if
   end subroutine get_partial_softmax_val
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_softmax_val_sum(this, upstream_grad, output)
+  subroutine get_partial_softmax_val_sum(this, upstream_grad, output)
     !! Get partial derivative of softmax activation (in-place version, summed over samples)
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: s, i, nfeat, nsamp
+    integer :: s, i, ib, iend, nfeat, nsamp, nth
     real(real32) :: dot
+    real(real32), dimension(:), allocatable :: dots
 
     output = 0.0_real32
-    if(this%indices(1) .eq. 1)then
-       nsamp = size(this%val,1)
-       nfeat = size(this%val,2)
-       do s = 1, nsamp
-          ! compute g·y
-          dot = 0.0_real32
-          do i = 1, nfeat
-             dot = dot + upstream_grad(s,i) * this%val(s,i)
+    nth = effective_threads(this)
+    if(nth <= 1)then
+       if(this%indices(1) .eq. 1)then
+          nsamp = size(this%val,1)
+          nfeat = size(this%val,2)
+          do s = 1, nsamp
+             ! compute g·y
+             dot = 0.0_real32
+             do i = 1, nfeat
+                dot = dot + upstream_grad(s,i) * this%val(s,i)
+             end do
+             ! accumulate reduced gradient
+             do concurrent( i = 1 : nfeat )
+                output(i) = output(i) + this%val(s,i) * (upstream_grad(s,i) - dot)
+             end do
           end do
-          ! accumulate reduced gradient
-          do concurrent( i = 1 : nfeat )
-             output(i) = output(i) + this%val(s,i) * (upstream_grad(s,i) - dot)
+       else
+          nsamp = size(this%val,2)
+          nfeat = size(this%val,1)
+          do s = 1, nsamp
+             dot = 0.0_real32
+             do i = 1, nfeat
+                dot = dot + upstream_grad(i,s) * this%val(i,s)
+             end do
+             do concurrent( i = 1 : nfeat )
+                output(i) = output(i) + this%val(i,s) * (upstream_grad(i,s) - dot)
+             end do
           end do
-       end do
+       end if
     else
-       nsamp = size(this%val,2)
-       nfeat = size(this%val,1)
+       if(this%indices(1) .eq. 1)then
+          nsamp = size(this%val,1)
+          nfeat = size(this%val,2)
+       else
+          nsamp = size(this%val,2)
+          nfeat = size(this%val,1)
+       end if
+       allocate(dots(nsamp))
+
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nsamp > 1) private(dot)
        do s = 1, nsamp
           dot = 0.0_real32
-          do i = 1, nfeat
-             dot = dot + upstream_grad(i,s) * this%val(i,s)
-          end do
-          do concurrent( i = 1 : nfeat )
-             output(i) = output(i) + this%val(i,s) * (upstream_grad(i,s) - dot)
-          end do
+          if(this%indices(1) .eq. 1)then
+             do i = 1, nfeat
+                dot = dot + upstream_grad(s,i) * this%val(s,i)
+             end do
+          else
+             do i = 1, nfeat
+                dot = dot + upstream_grad(i,s) * this%val(i,s)
+             end do
+          end if
+          dots(s) = dot
        end do
+       !$omp end parallel do
+
+       ! Each feature accumulates samples in ascending order; blocks keep the
+       ! inner element run contiguous.
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nfeat > 1) private(ib, iend, s, i)
+       do ib = 1, nfeat, 128
+          iend = min(nfeat, ib + 127)
+          if(this%indices(1) .eq. 1)then
+             do s = 1, nsamp
+                do i = ib, iend
+                   output(i) = output(i) + this%val(s,i) * &
+                        (upstream_grad(s,i) - dots(s))
+                end do
+             end do
+          else
+             do s = 1, nsamp
+                do i = ib, iend
+                   output(i) = output(i) + this%val(i,s) * &
+                        (upstream_grad(i,s) - dots(s))
+                end do
+             end do
+          end if
+       end do
+       !$omp end parallel do
+       deallocate(dots)
     end if
   end subroutine get_partial_softmax_val_sum
 !###############################################################################

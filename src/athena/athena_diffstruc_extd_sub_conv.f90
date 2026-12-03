@@ -1,5 +1,8 @@
 submodule (athena__diffstruc_extd) athena__diffstruc_extd_submodule_conv
   !! Submodule containing implementations for extended diffstruc array operations
+#ifdef _OPENMP
+  use omp_lib, only: omp_get_thread_num
+#endif
 
 contains
 
@@ -265,7 +268,7 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: nd, s, d
+    integer :: nd, s, d, ns, nth
     integer :: in_dims(3), k_dims(3), out_dims(3), stride_(3), dilation_(3)
     integer :: num_channels, num_filters, kernel_volume, kernel_size
     integer :: num_positions
@@ -276,17 +279,35 @@ contains
          num_channels, num_filters, kernel_volume, kernel_size, num_positions)
     call conv_build_table(table, in_dims, k_dims, out_dims, stride_, &
          dilation_, nd, num_channels, kernel_size, num_positions)
-    allocate(dcol(kernel_size * num_positions))
 
     output = 0.0_real32
-    do s = 1, size(upstream_grad, dim=2)
-       call gemm('N', 'T', kernel_size, num_positions, num_filters, &
-            this%right_operand%val(:,1), kernel_size, &
-            upstream_grad(1:num_positions*num_filters, s), num_positions, &
-            0.0_real32, dcol, kernel_size)
-       call conv_scatter_add(dcol, output, table, s, kernel_size, num_positions)
-    end do
-    deallocate(dcol, table)
+    ns = size(upstream_grad, dim=2)
+    nth = effective_threads(this)
+    if(nth <= 1)then
+       allocate(dcol(kernel_size * num_positions))
+       do s = 1, ns
+          call gemm('N', 'T', kernel_size, num_positions, num_filters, &
+               this%right_operand%val(:,1), kernel_size, &
+               upstream_grad(1:num_positions*num_filters, s), num_positions, &
+               0.0_real32, dcol, kernel_size)
+          call conv_scatter_add(dcol, output, table, s, kernel_size, num_positions)
+       end do
+       deallocate(dcol)
+    else
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(ns > 1) private(dcol)
+       do s = 1, ns
+          allocate(dcol(kernel_size * num_positions))
+          call gemm('N', 'T', kernel_size, num_positions, num_filters, &
+               this%right_operand%val(:,1), kernel_size, &
+               upstream_grad(1:num_positions*num_filters, s), num_positions, &
+               0.0_real32, dcol, kernel_size)
+          call conv_scatter_add(dcol, output, table, s, kernel_size, num_positions)
+          deallocate(dcol)
+       end do
+       !$omp end parallel do
+    end if
+    deallocate(table)
   end subroutine get_partial_conv_input_val
 !############################################################################---
 
@@ -316,29 +337,66 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: nd, s
+    integer :: nd, s, tid, nth
     integer :: in_dims(3), k_dims(3), out_dims(3), stride_(3), dilation_(3)
     integer :: num_channels, num_filters, kernel_volume, kernel_size
     integer :: num_positions
     integer, allocatable :: table(:,:)
     real(real32), dimension(:), allocatable :: col
+    real(real32), dimension(:,:), allocatable :: local_acc
+    logical :: use_threads
 
     call conv_unpack(this, nd, in_dims, k_dims, out_dims, stride_, dilation_, &
          num_channels, num_filters, kernel_volume, kernel_size, num_positions)
     call conv_build_table(table, in_dims, k_dims, out_dims, stride_, &
          dilation_, nd, num_channels, kernel_size, num_positions)
-    allocate(col(kernel_size * num_positions))
     output = 0.0_real32
 
-    do s = 1, size(upstream_grad, dim=2)
-       call conv_gather(this%left_operand%val, col, table, s, &
-            kernel_size, num_positions)
-       call gemm('N', 'N', kernel_size, num_filters, num_positions, &
-            col, kernel_size, &
-            upstream_grad(1:num_positions*num_filters, s), num_positions, &
-            1.0_real32, output, kernel_size)
-    end do
-    deallocate(col, table)
+    nth = effective_threads(this)
+    use_threads = .false.
+#ifdef _OPENMP
+    use_threads = nth > 1 .and. size(upstream_grad, dim=2) > 1
+#endif
+
+    if(.not. use_threads)then
+       allocate(col(kernel_size * num_positions))
+       do s = 1, size(upstream_grad, dim=2)
+          call conv_gather(this%left_operand%val, col, table, s, &
+               kernel_size, num_positions)
+          call gemm('N', 'N', kernel_size, num_filters, num_positions, &
+               col, kernel_size, &
+               upstream_grad(1:num_positions*num_filters, s), num_positions, &
+               1.0_real32, output, kernel_size)
+       end do
+       deallocate(col)
+    else
+#ifdef _OPENMP
+       ! Each thread accumulates its samples into a private column, then the
+       ! columns are combined. Sample order across threads is not preserved.
+       allocate(local_acc(kernel_size * num_filters, nth))
+       local_acc = 0.0_real32
+       !$omp parallel num_threads(nth) private(col, tid)
+       allocate(col(kernel_size * num_positions))
+       tid = omp_get_thread_num() + 1
+       !$omp do schedule(static)
+       do s = 1, size(upstream_grad, dim=2)
+          call conv_gather(this%left_operand%val, col, table, s, &
+               kernel_size, num_positions)
+          call gemm('N', 'N', kernel_size, num_filters, num_positions, &
+               col, kernel_size, &
+               upstream_grad(1:num_positions*num_filters, s), num_positions, &
+               1.0_real32, local_acc(:,tid), kernel_size)
+       end do
+       !$omp end do
+       deallocate(col)
+       !$omp end parallel
+       do tid = 1, nth
+          output = output + local_acc(:,tid)
+       end do
+       deallocate(local_acc)
+#endif
+    end if
+    deallocate(table)
   end subroutine get_partial_conv_kernel_val_sum
 !############################################################################---
 

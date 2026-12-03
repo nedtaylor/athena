@@ -32,11 +32,12 @@ contains
     !! Activated output
 
     ! Local variables
-    integer :: i, j, k, s, idx
+    integer :: i, j, k, s, idx, nth
     integer :: block, nchan, post
     real(real32) :: value
 
     call fused_layout(input, bias, dim, block, nchan, post)
+    nth = effective_threads(input)
 
     output => input%create_result()
     allocate(output%indices(1))
@@ -48,6 +49,8 @@ contains
 
     if(block == 1 .and. post == 1)then
        if(allocated(output%mask))then
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(nth > 1 .and. size(input%val, 2) > 1) private(i, value)
           do s = 1, size(input%val, 2)
              do i = 1, nchan
                 value = input%val(i,s) + bias%val(i,1)
@@ -55,14 +58,21 @@ contains
                 output%mask(i,s) = value >= 0._real32
              end do
           end do
+          !$omp end parallel do
        else
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(nth > 1 .and. size(input%val, 2) > 1) private(i)
           do s = 1, size(input%val, 2)
              do i = 1, nchan
                 output%val(i,s) = max(input%val(i,s) + bias%val(i,1), 0._real32)
              end do
           end do
+          !$omp end parallel do
        end if
     else
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nth > 1 .and. size(input%val, 2) > 1) &
+       !$omp private(k, j, i, idx, value)
        do s = 1, size(input%val, 2)
           do k = 1, post
              do j = 1, nchan
@@ -83,6 +93,7 @@ contains
              end do
           end do
        end do
+       !$omp end parallel do
     end if
 
     output%value_partial_ok = .true.
@@ -120,23 +131,30 @@ contains
     !! Normalised output
 
     ! Local variables
-    integer :: i, j, k, s, idx
+    integer :: i, j, k, s, idx, nth
     integer :: block, nchan, post
     real(real32) :: maximum
 
     call fused_layout(input, bias, dim, block, nchan, post)
+    nth = effective_threads(input)
 
     output => input%create_result()
     allocate(output%indices(1))
     output%indices(1) = dim
 
     if(block == 1 .and. post == 1)then
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nth > 1 .and. size(input%val, 2) > 1) private(i)
        do s = 1, size(input%val, 2)
           do i = 1, nchan
              output%val(i,s) = input%val(i,s) + bias%val(i,1)
           end do
        end do
+       !$omp end parallel do
     else
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nth > 1 .and. size(input%val, 2) > 1) &
+       !$omp private(k, j, i, idx)
        do s = 1, size(input%val, 2)
           do k = 1, post
              do j = 1, nchan
@@ -147,13 +165,17 @@ contains
              end do
           end do
        end do
+       !$omp end parallel do
     end if
 
+    !$omp parallel do schedule(static) num_threads(nth) &
+    !$omp if(nth > 1 .and. size(output%val, 2) > 1) private(maximum)
     do s = 1, size(output%val, 2)
        maximum = maxval(output%val(:,s))
        output%val(:,s) = exp(output%val(:,s) - maximum)
        output%val(:,s) = output%val(:,s) / sum(output%val(:,s))
     end do
+    !$omp end parallel do
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_softmax_left
@@ -281,10 +303,39 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    if(allocated(this%mask))then
-       output = merge(upstream_grad, 0._real32, this%mask)
+    integer :: i, s, nth
+
+    nth = effective_threads(this)
+    if(nth <= 1)then
+       if(allocated(this%mask))then
+          output = merge(upstream_grad, 0._real32, this%mask)
+       else
+          output = upstream_grad
+       end if
     else
-       output = upstream_grad
+       if(allocated(this%mask))then
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(size(upstream_grad, 2) > 1) private(i)
+          do s = 1, size(upstream_grad, 2)
+             do i = 1, size(upstream_grad, 1)
+                if(this%mask(i,s))then
+                   output(i,s) = upstream_grad(i,s)
+                else
+                   output(i,s) = 0._real32
+                end if
+             end do
+          end do
+          !$omp end parallel do
+       else
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(size(upstream_grad, 2) > 1) private(i)
+          do s = 1, size(upstream_grad, 2)
+             do i = 1, size(upstream_grad, 1)
+                output(i,s) = upstream_grad(i,s)
+             end do
+          end do
+          !$omp end parallel do
+       end if
     end if
 
   end subroutine get_partial_relu_left_val
@@ -300,21 +351,54 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: i, s
+    integer :: i, s, ib, iend, n_elem, nth
 
     output = 0._real32
-    if(allocated(this%mask))then
-       do s = 1, size(upstream_grad, 2)
-          do i = 1, size(upstream_grad, 1)
-             if(this%mask(i,s)) output(i) = output(i) + upstream_grad(i,s)
+    nth = effective_threads(this)
+    n_elem = size(upstream_grad, 1)
+
+    if(nth <= 1)then
+       if(allocated(this%mask))then
+          do s = 1, size(upstream_grad, 2)
+             do i = 1, n_elem
+                if(this%mask(i,s)) output(i) = output(i) + upstream_grad(i,s)
+             end do
           end do
-       end do
+       else
+          do s = 1, size(upstream_grad, 2)
+             do i = 1, n_elem
+                output(i) = output(i) + upstream_grad(i,s)
+             end do
+          end do
+       end if
     else
-       do s = 1, size(upstream_grad, 2)
-          do i = 1, size(upstream_grad, 1)
-             output(i) = output(i) + upstream_grad(i,s)
+       ! Element blocks are independent; each output keeps ascending sample
+       ! order, and the inner element run is contiguous in memory.
+       if(allocated(this%mask))then
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(n_elem > 1) private(ib, iend, s, i)
+          do ib = 1, n_elem, 128
+             iend = min(n_elem, ib + 127)
+             do s = 1, size(upstream_grad, 2)
+                do i = ib, iend
+                   if(this%mask(i,s)) output(i) = output(i) + upstream_grad(i,s)
+                end do
+             end do
           end do
-       end do
+          !$omp end parallel do
+       else
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(n_elem > 1) private(ib, iend, s, i)
+          do ib = 1, n_elem, 128
+             iend = min(n_elem, ib + 127)
+             do s = 1, size(upstream_grad, 2)
+                do i = ib, iend
+                   output(i) = output(i) + upstream_grad(i,s)
+                end do
+             end do
+          end do
+          !$omp end parallel do
+       end if
     end if
 
   end subroutine get_partial_relu_left_val_sum
@@ -346,7 +430,7 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: i, j, k, s, idx
+    integer :: i, j, k, s, idx, nth
     integer :: block, nchan, post
     real(real32) :: accumulator
 
@@ -355,41 +439,90 @@ contains
          block, nchan, post &
     )
     output = 0._real32
+    nth = effective_threads(this)
 
-    if(block == 1 .and. post == 1)then
-       if(allocated(this%mask))then
-          do s = 1, size(upstream_grad, 2)
-             do i = 1, nchan
-                if(this%mask(i,s)) output(i) = output(i) + upstream_grad(i,s)
+    if(nth <= 1)then
+       if(block == 1 .and. post == 1)then
+          if(allocated(this%mask))then
+             do s = 1, size(upstream_grad, 2)
+                do i = 1, nchan
+                   if(this%mask(i,s)) output(i) = output(i) + upstream_grad(i,s)
+                end do
              end do
-          end do
+          else
+             do s = 1, size(upstream_grad, 2)
+                do i = 1, nchan
+                   output(i) = output(i) + upstream_grad(i,s)
+                end do
+             end do
+          end if
        else
           do s = 1, size(upstream_grad, 2)
-             do i = 1, nchan
-                output(i) = output(i) + upstream_grad(i,s)
+             do k = 1, post
+                do j = 1, nchan
+                   idx = (j - 1) * block + (k - 1) * block * nchan
+                   accumulator = 0._real32
+                   if(allocated(this%mask))then
+                      do i = 1, block
+                         if(this%mask(idx+i,s)) &
+                              accumulator = accumulator + upstream_grad(idx+i,s)
+                      end do
+                   else
+                      do i = 1, block
+                         accumulator = accumulator + upstream_grad(idx+i,s)
+                      end do
+                   end if
+                   output(j) = output(j) + accumulator
+                end do
              end do
           end do
        end if
     else
-       do s = 1, size(upstream_grad, 2)
-          do k = 1, post
+       ! Output channels are independent; each keeps the original s/k/i order.
+       if(block == 1 .and. post == 1)then
+          if(allocated(this%mask))then
+             !$omp parallel do schedule(static) num_threads(nth) &
+             !$omp if(nchan > 1) private(s)
              do j = 1, nchan
-                idx = (j - 1) * block + (k - 1) * block * nchan
-                accumulator = 0._real32
-                if(allocated(this%mask))then
-                   do i = 1, block
-                      if(this%mask(idx+i,s)) &
-                           accumulator = accumulator + upstream_grad(idx+i,s)
-                   end do
-                else
-                   do i = 1, block
-                      accumulator = accumulator + upstream_grad(idx+i,s)
-                   end do
-                end if
-                output(j) = output(j) + accumulator
+                do s = 1, size(upstream_grad, 2)
+                   if(this%mask(j,s)) output(j) = output(j) + upstream_grad(j,s)
+                end do
              end do
+             !$omp end parallel do
+          else
+             !$omp parallel do schedule(static) num_threads(nth) &
+             !$omp if(nchan > 1) private(s)
+             do j = 1, nchan
+                do s = 1, size(upstream_grad, 2)
+                   output(j) = output(j) + upstream_grad(j,s)
+                end do
+             end do
+             !$omp end parallel do
+          end if
+       else
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(nchan > 1) private(s, k, i, idx, accumulator)
+          do j = 1, nchan
+             accumulator = 0._real32
+             do s = 1, size(upstream_grad, 2)
+                do k = 1, post
+                   idx = (j - 1) * block + (k - 1) * block * nchan
+                   if(allocated(this%mask))then
+                      do i = 1, block
+                         if(this%mask(idx+i,s)) &
+                              accumulator = accumulator + upstream_grad(idx+i,s)
+                      end do
+                   else
+                      do i = 1, block
+                         accumulator = accumulator + upstream_grad(idx+i,s)
+                      end do
+                   end if
+                end do
+             end do
+             output(j) = accumulator
           end do
-       end do
+          !$omp end parallel do
+       end if
     end if
 
   end subroutine get_partial_relu_right_val_sum
@@ -464,20 +597,55 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: i, s
+    integer :: i, s, ib, iend, nfeat, nsamp, nth
     real(real32) :: dot
+    real(real32), dimension(:), allocatable :: dots
 
+    nfeat = size(upstream_grad, 1)
+    nsamp = size(upstream_grad, 2)
+    nth = effective_threads(this)
     output = 0._real32
-    do s = 1, size(upstream_grad, 2)
-       dot = 0._real32
-       do i = 1, size(upstream_grad, 1)
-          dot = dot + this%val(i,s) * upstream_grad(i,s)
+
+    if(nth <= 1)then
+       do s = 1, nsamp
+          dot = 0._real32
+          do i = 1, nfeat
+             dot = dot + this%val(i,s) * upstream_grad(i,s)
+          end do
+          do i = 1, nfeat
+             output(i) = output(i) + this%val(i,s) * &
+                  (upstream_grad(i,s) - dot)
+          end do
        end do
-       do i = 1, size(upstream_grad, 1)
-          output(i) = output(i) + this%val(i,s) * &
-               (upstream_grad(i,s) - dot)
+    else
+       allocate(dots(nsamp))
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nsamp > 1) private(dot)
+       do s = 1, nsamp
+          dot = 0._real32
+          do i = 1, nfeat
+             dot = dot + this%val(i,s) * upstream_grad(i,s)
+          end do
+          dots(s) = dot
        end do
-    end do
+       !$omp end parallel do
+
+       ! Each feature accumulates samples in ascending order; blocks keep the
+       ! inner element run contiguous.
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nfeat > 1) private(ib, iend, s, i)
+       do ib = 1, nfeat, 128
+          iend = min(nfeat, ib + 127)
+          do s = 1, nsamp
+             do i = ib, iend
+                output(i) = output(i) + this%val(i,s) * &
+                     (upstream_grad(i,s) - dots(s))
+             end do
+          end do
+       end do
+       !$omp end parallel do
+       deallocate(dots)
+    end if
 
   end subroutine get_partial_softmax_left_val_sum
 !###############################################################################
@@ -508,45 +676,98 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: i, j, k, s, idx
+    integer :: i, j, k, s, idx, nsamp, nth
     integer :: block, nchan, post
     real(real32) :: dot, accumulator
+    real(real32), dimension(:), allocatable :: dots
 
     call fused_layout( &
          this%left_operand, this%right_operand, this%indices(1), &
          block, nchan, post &
     )
     output = 0._real32
+    nth = effective_threads(this)
+    nsamp = size(upstream_grad, 2)
 
-    if(block == 1 .and. post == 1)then
-       do s = 1, size(upstream_grad, 2)
-          dot = 0._real32
-          do i = 1, nchan
-             dot = dot + this%val(i,s) * upstream_grad(i,s)
-          end do
-          do i = 1, nchan
-             output(i) = output(i) + this%val(i,s) * &
-                  (upstream_grad(i,s) - dot)
-          end do
-       end do
-    else
-       do s = 1, size(upstream_grad, 2)
-          dot = 0._real32
-          do i = 1, size(upstream_grad, 1)
-             dot = dot + this%val(i,s) * upstream_grad(i,s)
-          end do
-          do k = 1, post
-             do j = 1, nchan
-                idx = (j - 1) * block + (k - 1) * block * nchan
-                accumulator = 0._real32
-                do i = 1, block
-                   accumulator = accumulator + this%val(idx+i,s) * &
-                        (upstream_grad(idx+i,s) - dot)
-                end do
-                output(j) = output(j) + accumulator
+    if(nth <= 1)then
+       if(block == 1 .and. post == 1)then
+          do s = 1, nsamp
+             dot = 0._real32
+             do i = 1, nchan
+                dot = dot + this%val(i,s) * upstream_grad(i,s)
+             end do
+             do i = 1, nchan
+                output(i) = output(i) + this%val(i,s) * &
+                     (upstream_grad(i,s) - dot)
              end do
           end do
+       else
+          do s = 1, nsamp
+             dot = 0._real32
+             do i = 1, size(upstream_grad, 1)
+                dot = dot + this%val(i,s) * upstream_grad(i,s)
+             end do
+             do k = 1, post
+                do j = 1, nchan
+                   idx = (j - 1) * block + (k - 1) * block * nchan
+                   accumulator = 0._real32
+                   do i = 1, block
+                      accumulator = accumulator + this%val(idx+i,s) * &
+                           (upstream_grad(idx+i,s) - dot)
+                   end do
+                   output(j) = output(j) + accumulator
+                end do
+             end do
+          end do
+       end if
+    else
+       allocate(dots(nsamp))
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nsamp > 1) private(dot)
+       do s = 1, nsamp
+          dot = 0._real32
+          if(block == 1 .and. post == 1)then
+             do i = 1, nchan
+                dot = dot + this%val(i,s) * upstream_grad(i,s)
+             end do
+          else
+             do i = 1, size(upstream_grad, 1)
+                dot = dot + this%val(i,s) * upstream_grad(i,s)
+             end do
+          end if
+          dots(s) = dot
        end do
+       !$omp end parallel do
+
+       if(block == 1 .and. post == 1)then
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(nchan > 1) private(s)
+          do j = 1, nchan
+             do s = 1, nsamp
+                output(j) = output(j) + this%val(j,s) * &
+                     (upstream_grad(j,s) - dots(s))
+             end do
+          end do
+          !$omp end parallel do
+       else
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(nchan > 1) private(s, k, i, idx, accumulator)
+          do j = 1, nchan
+             accumulator = 0._real32
+             do s = 1, nsamp
+                do k = 1, post
+                   idx = (j - 1) * block + (k - 1) * block * nchan
+                   do i = 1, block
+                      accumulator = accumulator + this%val(idx+i,s) * &
+                           (upstream_grad(idx+i,s) - dots(s))
+                   end do
+                end do
+             end do
+             output(j) = accumulator
+          end do
+          !$omp end parallel do
+       end if
+       deallocate(dots)
     end if
 
   end subroutine get_partial_softmax_right_val_sum

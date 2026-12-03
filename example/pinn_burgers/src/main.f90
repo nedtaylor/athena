@@ -59,6 +59,8 @@ program pinn_burgers_example
   character(32) :: activation_name
   class(*), allocatable :: kernel_initialiser, bias_initialiser
   integer :: start_time, end_time, rate
+  integer :: nthreads
+  type(array_context_type) :: ctx
 
   integer :: i, j, itmp1, num_params
   real(real32), dimension(:), allocatable :: params
@@ -71,6 +73,11 @@ program pinn_burgers_example
   type(array_type), pointer :: loss
   real(real32), dimension(:,:), allocatable ::  u_pred
 
+
+  !-----------------------------------------------------------------------------
+  ! configure threads before any diffstruc arrays are allocated
+  !-----------------------------------------------------------------------------
+  call configure_threads(0, ctx, nthreads)
 
   !-----------------------------------------------------------------------------
   ! initialise random seed
@@ -86,9 +93,11 @@ program pinn_burgers_example
   t_min = 0._real32
   t_max = 1._real32
 
-  N_f = 1000
-  N_0 = 200
-  N_b = 200
+  N_f = max(1, get_env_int('PINN_N_F', 1000))
+  N_0 = max(2, get_env_int('PINN_N_0', 200))
+  N_b = max(2, get_env_int('PINN_N_B', 200))
+  num_epochs = max(1, get_env_int('PINN_EPOCHS', 100))
+  write(*,'("N_f = ",I0)') N_f
 
   nu = 0.01_real32 / pi
   allocate(X_f(2,N_f))

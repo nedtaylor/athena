@@ -1880,18 +1880,16 @@ contains
     ! Local variables
     integer :: seg, start_idx, end_idx
     class(learnable_layer_type), pointer :: layer_ptr
-    integer :: param_idx
-    integer :: batch_size
     real(real32), dimension(:), allocatable :: params, gradients
     !! Parameters and gradients (fallback paths only)
-    real(real32), dimension(:), allocatable :: reduced_gradient
-    !! Batch-reduced gradient for a sample-dependent segment
     logical :: use_segments
     !! Whether the pre-computed parameter layout is available
     logical :: use_clipping
     !! Whether gradient clipping is enabled
     real(real32) :: clip_scale
     !! Global norm-clipping scale computed by clip_segments
+    integer :: nth
+    !! Threads used for the disjoint segment update
 
 
     !---------------------------------------------------------------------------
@@ -1928,52 +1926,67 @@ contains
        ! global scale first and apply elementwise clipping in place.
        if(use_clipping) call clip_segments()
 
+       nth = 1
+#ifdef _OPENMP
+       nth = max(1, omp_get_max_threads())
+#endif
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nth > 1 .and. size(this%param_segments) > 1)
        do seg = 1, size(this%param_segments)
-          start_idx = this%param_segments(seg)%start_idx
+          block
+             class(learnable_layer_type), pointer :: seg_layer
+             integer :: seg_start_idx, seg_param_idx, seg_batch_size
+             real(real32), allocatable :: reduced_gradient(:)
 
-          layer_ptr => this%param_segments(seg)%layer
-          if(.not. associated(layer_ptr))then
-             call stop_program("Layer not found for segment " // trim(to_string(seg)))
-          end if
-
-          param_idx = this%param_segments(seg)%param_index
-
-          if(.not. associated(layer_ptr%params(param_idx)%grad))then
-             call stop_program( &
-                  "Gradient not allocated for parameters in segment " // &
-                  trim(to_string(seg)) // &
-                  " (" // trim(this%param_segments(seg)%name) // ")" &
-             )
-          end if
-
-          batch_size = size(layer_ptr%params(param_idx)%grad%val, 2)
-          if(batch_size == 1)then
-             call this%optimiser%minimise( &
-                  layer_ptr%params(param_idx)%val(:,1), &
-                  layer_ptr%params(param_idx)%grad%val(:,1), &
-                  offset = start_idx - 1 &
-             )
-          else
-             allocate(reduced_gradient(size(layer_ptr%params(param_idx)%grad%val,1)))
-             reduced_gradient = sum( &
-                  layer_ptr%params(param_idx)%grad%val, dim=2 &
-             ) / real(batch_size, real32)
-             if(this%optimiser%clip_dict%l_min_max)then
-                reduced_gradient = max( &
-                     this%optimiser%clip_dict%min, min( &
-                          this%optimiser%clip_dict%max, reduced_gradient &
-                     ) )
+             seg_start_idx = this%param_segments(seg)%start_idx
+             seg_layer => this%param_segments(seg)%layer
+             if(.not. associated(seg_layer))then
+                call stop_program( &
+                     "Layer not found for segment " // trim(to_string(seg)) &
+                )
              end if
-             if(clip_scale.lt.1._real32) reduced_gradient = &
-                  reduced_gradient * clip_scale
-             call this%optimiser%minimise( &
-                  layer_ptr%params(param_idx)%val(:,1), &
-                  reduced_gradient, &
-                  offset = start_idx - 1 &
-             )
-             deallocate(reduced_gradient)
-          end if
+
+             seg_param_idx = this%param_segments(seg)%param_index
+             if(.not. associated(seg_layer%params(seg_param_idx)%grad))then
+                call stop_program( &
+                     "Gradient not allocated for parameters in segment " // &
+                     trim(to_string(seg)) // &
+                     " (" // trim(this%param_segments(seg)%name) // ")" &
+                )
+             end if
+
+             seg_batch_size = size( &
+                  seg_layer%params(seg_param_idx)%grad%val, 2)
+             if(seg_batch_size == 1)then
+                call this%optimiser%minimise( &
+                     seg_layer%params(seg_param_idx)%val(:,1), &
+                     seg_layer%params(seg_param_idx)%grad%val(:,1), &
+                     offset = seg_start_idx - 1 &
+                )
+             else
+                allocate(reduced_gradient( &
+                     size(seg_layer%params(seg_param_idx)%grad%val,1)))
+                reduced_gradient = sum( &
+                     seg_layer%params(seg_param_idx)%grad%val, dim=2 &
+                ) / real(seg_batch_size, real32)
+                if(this%optimiser%clip_dict%l_min_max)then
+                   reduced_gradient = max( &
+                        this%optimiser%clip_dict%min, min( &
+                             this%optimiser%clip_dict%max, reduced_gradient &
+                        ) )
+                end if
+                if(clip_scale.lt.1._real32) reduced_gradient = &
+                     reduced_gradient * clip_scale
+                call this%optimiser%minimise( &
+                     seg_layer%params(seg_param_idx)%val(:,1), &
+                     reduced_gradient, &
+                     offset = seg_start_idx - 1 &
+                )
+                deallocate(reduced_gradient)
+             end if
+          end block
        end do
+       !$omp end parallel do
 
     else
        ! Fallback: use get_params_and_gradients method
