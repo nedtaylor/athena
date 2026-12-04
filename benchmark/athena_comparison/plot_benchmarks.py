@@ -14,6 +14,61 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.legend_handler import HandlerTuple
 
+extra_text = {
+    "manual_scaling": "batch size = 1",
+    "dense_scaling": "batch size = 32",
+}
+axes_dict = {
+    "samples_per_s": "Samples/sec",
+    "seconds_per_sample": "Seconds/sample",
+    "train_s": "Training time (s)",
+    "cpu_s": "CPU time (s)",
+    "steps_per_s": "Steps/sec",
+    "params": "Parameters",
+    "batch": "Batch size",
+}
+
+system_styles = {
+    "athena": {"color": "#1f77b4", "marker": "o"},
+    "neural-fortran": {"color": "#ff7f0e", "marker": "s"},
+    "pytorch": {
+        "cpu": {"color": "#2ca02c", "marker": "^"},
+        "mps": {"color": "#d62728", "marker": "D"}
+    }
+}
+
+def system_sort_key(label):
+    """Return (group_index, device_index) for legend/plot ordering."""
+    parts = label.split(" ")
+    system = parts[0]
+    # Unknown systems go last.
+    group = list(system_styles).index(system) if system in system_styles else len(system_styles)
+    style_info = system_styles.get(system, {})
+    device_index = 0
+    if isinstance(style_info, dict) and len(parts) > 1:
+        device = parts[1].strip("()")
+        if device in style_info:
+            device_index = list(style_info).index(device)
+    return (group, device_index)
+
+def get_system_style(label):
+    """Return (color, marker) for a given system label."""
+    parts = label.split(" ")
+    system = parts[0]
+    if system not in system_styles:
+        return None, None
+    style_info = system_styles[system]
+    if isinstance(style_info, dict):
+        # If the style info is a dict, check for device-specific styles.
+        if len(parts) > 1:
+            device = parts[1]
+            # remove brackets from device name if present
+            device = device.strip("()")
+            if device in style_info:
+                return style_info[device].get("color"), style_info[device].get("marker")
+        # Fallback to default style for the system.
+        return style_info.get("color"), style_info.get("marker")
+    return None, None
 
 def read_rows(paths, metric, benchmark_filter, style_by=None, group_by_threads=False):
     """Return {benchmark: {series_label: [(params, metric, style_value)]}}."""
@@ -84,14 +139,14 @@ def _linestyle_sequence(n):
     base = [
         "-",                      # solid
         # "-.",                     # dash-dot
+        (0, (10, 2)),              # long dashes
+        (0, (8, 1, 1, 1)),        # dash-dot (wide)
         (0, (5, 2)),              # long dashes
         # "--",                     # dashed
         (0, (3, 2)),              # medium dashes
         (0, (2, 2)),              # short dashes
         (0, (1, 1.5)),            # sparse dots
         (0, (1, 3)),              # sparser dots
-        (0, (4, 1, 1, 1)),        # dash-dot (wide)
-        ":",                      # dotted
     ]
     if n <= len(base):
         return base[:n]
@@ -109,15 +164,9 @@ def plot(grouped, metric, output, style_by=None):
         print("No plottable rows found (missing params or metric).", file=sys.stderr)
         return 1
 
-    marker_cycle = ["o", "s", "^", "D", "v", "P", "X", "*"]
-    color_cycle = plt.rcParams["axes.prop_cycle"].by_key()["color"]
-
-    # Figure size depends ONLY on the data (one row per benchmark), not the
-    # legend. Height is fixed per benchmark; width leaves room for the
-    # out-of-axes legend so it never shrinks the plot area.
     n_bench = len(benchmarks)
     fig, axes = plt.subplots(
-        n_bench, 1, figsize=(11, max(3.6 * n_bench, 3.6)), squeeze=False
+        n_bench, 1, figsize=(8, max(3.6 * n_bench, 3.6)), squeeze=False
     )
 
     # Legend proxy data, collected once (style keys are global across benchmarks
@@ -134,10 +183,9 @@ def plot(grouped, metric, output, style_by=None):
 
     for ax, benchmark in zip(axes[:, 0], benchmarks):
         series = grouped[benchmark]
-        for index, label in enumerate(sorted(series)):
+        for label in sorted(series, key=system_sort_key, reverse=True):
             points = series[label]
-            marker = marker_cycle[index % len(marker_cycle)]
-            color = color_cycle[index % len(color_cycle)]
+            color, marker = get_system_style(label)
 
             if style_by:
                 by_style = defaultdict(list)
@@ -157,13 +205,32 @@ def plot(grouped, metric, output, style_by=None):
                 ys = [v for _, v in sorted_points]
                 ax.loglog(xs, ys, marker=marker, color=color)
 
-        ax.set_title(benchmark)
-        ax.set_xlabel("Parameters")
-        ax.set_ylabel(metric)
-        ax.grid(True, which="both", alpha=0.3)
+        # ax.set_title(benchmark)
+        ax.set_xlabel(axes_dict.get("params", "params"))
+        ax.set_ylabel(axes_dict.get(metric, metric))
+        ax.grid(True, which="both", alpha=0.3, linewidth=0.75)
+        ax.tick_params(axis="both", which="both", direction="in", top=True, right=True)
+        if extra_text.get(benchmark):
+            ax.text(
+                0.96, 0.95,
+                extra_text[benchmark],
+                transform=ax.transAxes,
+                fontsize="medium",
+                va="top",
+                ha="right",
+                bbox=dict(
+                    boxstyle="square,pad=0.3",
+                    facecolor="white",
+                    edgecolor="black",
+                    linewidth=1
+                )
+            )
 
     # ---- Legend (outside axes, does not affect figsize/plot area) ----
-    labels_sorted = sorted({label for b in benchmarks for label in grouped[b]})
+    labels_sorted = sorted(
+        {label for b in benchmarks for label in grouped[b]},
+        key=system_sort_key,
+    )
     # Grey line handles for each style value, shared across systems.
     grey_style_handles = [
         Line2D([], [], color="0.5", linestyle=linestyles[i])
@@ -177,8 +244,7 @@ def plot(grouped, metric, output, style_by=None):
     system_handles = []
     system_labels = []
     for index, label in enumerate(labels_sorted):
-        marker = marker_cycle[index % len(marker_cycle)]
-        color = color_cycle[index % len(color_cycle)]
+        color, marker = get_system_style(label)
         system_handles.append(
             Line2D([], [], color=color, marker=marker, linestyle="None")
         )
@@ -199,8 +265,9 @@ def plot(grouped, metric, output, style_by=None):
             loc="upper left",
             bbox_to_anchor=(1.02, 1.0),
             borderaxespad=0.0,
+            edgecolor="black",
             fontsize="small",
-            title="system  |  linestyle per " + style_by,
+            title="system"#  |  linestyle per " + style_by,
         )
         # Second legend to label the grey style columns.
         style_legend = axes[0, 0].legend(
@@ -209,6 +276,7 @@ def plot(grouped, metric, output, style_by=None):
             loc="upper left",
             bbox_to_anchor=(1.02, 0.55),
             borderaxespad=0.0,
+            edgecolor="black",
             fontsize="small",
             title=style_by,
         )
@@ -220,13 +288,14 @@ def plot(grouped, metric, output, style_by=None):
             loc="upper left",
             bbox_to_anchor=(1.02, 1.0),
             borderaxespad=0.0,
+            edgecolor="black",
             fontsize="small",
             title="system",
         )
 
-    fig.suptitle(f"Benchmark comparison: {metric}")
+    # fig.suptitle(f"Benchmark comparison: {metric}")
     # Reserve right margin for the legend; bottom/top for suptitle.
-    fig.tight_layout(rect=(0, 0, 0.78, 0.96))
+    fig.tight_layout(rect=(0, 0, 1.0, 1.0))
     parent = os.path.dirname(output)
     if parent:
         os.makedirs(parent, exist_ok=True)

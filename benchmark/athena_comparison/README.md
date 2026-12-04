@@ -1,13 +1,11 @@
 # athena vs neural-fortran and PyTorch benchmarks
 
 Matched training-time comparisons between athena, neural-fortran and PyTorch.
-The dense pairs use identical architectures, data and optimiser-step counts, with 2:1 learning rates to match effective gradients.
+The dense pairs use identical architectures, data and optimiser-step counts, [with 2:1 learning rates to match effective gradients](#notes).
 Timing covers the training call only; app-level construction, data loading and evaluation are excluded, but athena's internal input copy remains inside the timed call, so its numbers are conservative.
 
 The suite also includes an athena-vs-PyTorch physics-informed neural network (PINN) benchmark for the 1D Burgers equation. neural-fortran has no PINN implementation, so that protocol compares only athena with PyTorch.
 
-The convolutional MNIST pair is the documented near-match: athena runs 1,563 ceil-based batches against neural-fortran's 1,562, at the same nominal learning rate.
-The dense and scaling results use `OMP_NUM_THREADS=1`, the runners pin it by default, and the CSV `threads` column records the actual count for every row.
 athena, neural-fortran and PyTorch tests were performed using the same precision (`real32`/`float32`, single precision).
 
 ## Benchmarks
@@ -58,37 +56,24 @@ python3 pytorch_benchmarks.py pinn-scaling --device cpu \
   --output results/pinn_pytorch_cpu.csv
 ```
 
-## Tables and plots
-
-Run the benchmarks with `OUTPUT=results/...` first; a fresh clone has no CSV files.
-The published tables compare the two Fortran libraries; the PyTorch scripts write rows to the same CSV, and the table tool adds `pytorch <device> (s)` columns when those rows are present.
-
-Print markdown tables from one or more result files:
-
-```sh
-python3 make_tables.py results/*.csv
-```
-
-Replace the marker-delimited tables in a README:
-
-```sh
-python3 make_tables.py results/*.csv --update README.md
-```
-
-Later rows override earlier rows for the same library and configuration, so append order matters.
-
-Plot parameters against throughput:
-
-```sh
-python3 plot_benchmarks.py results/*.csv --output results/benchmarks.png
-```
-
 ## Results
 
-athena is up to 16.0x faster than neural-fortran for batched dense training (2.1-16.0x at batch 32; the crossover is between batch 2 and 4 for the smallest network tested, and at or before batch 1 for larger networks) and 6.0x faster on dense MNIST.
-Neural-fortran is faster only for small batch-1 manual loops (up to ~4.1x at width 1); the crossover is around 26K parameters (width 32), and athena is up to 2.8x faster beyond that up to 20M parameters.
+> [!NOTE]
+> The developers of athena do not want to make an overrarching claim about the relative performance of the three libraries, as they all have different use-cases and strengths.
+> These benchmarks are indicators of the relative performance for athena's use-cases and other libraries are likely developed and optimised for different use-cases.
+> The specific use-cases that athena is optimised for are dense and convolutional training, and physics-informed neural networks (PINNs).
+> Benchmarks will be added in the future for block architectures, recurrent, and message-passing networks, which are other use-cases that athena focuses on supporting.
+> The PyTorch benchmarks have tried to be optimised as much as possible, but the developers of athena are not PyTorch experts and cannot guarantee that the PyTorch code is optimal (for example, using numba or JIT compilation might improve performance, which has not been tested or presented here).
+> athena has not been tested for GPU performance, and the developers do not know if it will even run on a GPU.
+> The developers are aware that neural-fortran can be compiled using co-arrays, which provides it with parallel support, but this has not been tested as this benchmark is focused on single thread performance. See the [athena_threads benchmark](../athena_threads/README.md) for multi-threaded performance (but note that neural-fortran is not presented there as the athena developers have not looked into neural-fortran's multi-threading support, and currently expect that neural-fortran would outpace athena in multi-threaded scenarios).
+> Even over the same number of steps, different initialisation of weights can sometimes lead to slowdown or speedup due to the optimisation landscape; this is not accounted for in the benchmarks.
 
-Observed on an Apple M2 Pro with gfortran 15.2. Dense and scaling results use `OMP_NUM_THREADS=1`; the CSV `threads` column records the actual count.
+The relative performance of athena versus neural-fortran (nf) ranges from 0.25x to 26.7x faster for athena, depending on the benchmark and architecture.
+For batch sizes of 1, neural-fortran is faster than athena for small networks (up to ~4.1x at width 1), but athena is faster for larger networks (up to 2.8x faster beyond ~26K parameters).
+As we move to batched training, athena becomes faster than neural-fortran for most architectures, with the crossover point between batch 2 and 4 for the smallest network tested (less than ~26K parameters), and at or before batch 1 for larger networks (tested up to ~20M parameters).
+The scaling gets better with larger batch sizes, and, for the largest batch size (256) and network size (1,863,690 parameters), athena is up to 26.7x faster than neural-fortran.
+
+All tests here have been observed on an Apple M2 Pro with gfortran 15.2 using `OMP_NUM_THREADS=1`.
 Numbers are machine-specific.
 
 ### Dense scaling
@@ -98,21 +83,23 @@ Median of three repetitions, 256 steps per repetition.
 <!-- BEGIN table:dense_scaling -->
 | depth | width | params | athena (s) | neural-fortran (s) | pytorch cpu (s) | pytorch mps (s) | relative (nf / athena) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2 | 1 | 807 | 0.014505 | 0.015450 | 0.045023 | 0.176472 | 1.07 |
-| 2 | 2 | 1,606 | 0.014503 | 0.012898 | 0.038272 | 0.174808 | 0.89 |
-| 2 | 4 | 3,210 | 0.014300 | 0.013697 | 0.038270 | 0.166671 | 0.96 |
-| 2 | 8 | 6,442 | 0.014607 | 0.019449 | 0.040659 | 0.180852 | 1.33 |
-| 2 | 16 | 13,002 | 0.014688 | 0.032371 | 0.039190 | 0.172453 | 2.20 |
-| 2 | 32 | 26,506 | 0.016831 | 0.064257 | 0.039902 | 0.173093 | 3.82 |
-| 2 | 64 | 55,050 | 0.020980 | 0.127541 | 0.044076 | 0.165344 | 6.08 |
-| 1 | 128 | 101,770 | 0.022237 | 0.218773 | 0.050640 | 0.130589 | 9.84 |
-| 2 | 128 | 118,282 | 0.028209 | 0.258114 | 0.050886 | 0.198707 | 9.15 |
-| 4 | 128 | 151,306 | 0.041703 | 0.339992 | 0.075535 | 0.269540 | 8.15 |
-| 8 | 128 | 217,354 | 0.063119 | 0.500701 | 0.118860 | 0.472219 | 7.93 |
-| 2 | 256 | 269,322 | 0.046737 | 0.575068 | 0.075417 | 0.241545 | 12.30 |
-| 2 | 512 | 669,706 | 0.096274 | 1.394472 | 0.167247 | 0.190152 | 14.48 |
-| 2 | 1024 | 1,863,690 | 0.242971 | 3.919942 | 0.379250 | 0.193931 | 16.13 |
+| 2 | 1 | 807 | 0.0145 | 0.0154 | 0.0450 | 0.1765 | 1.07 |
+| 2 | 2 | 1,606 | 0.0145 | 0.0129 | 0.0383 | 0.1748 | 0.89 |
+| 2 | 4 | 3,210 | 0.0143 | 0.0137 | 0.0383 | 0.1667 | 0.96 |
+| 2 | 8 | 6,442 | 0.0146 | 0.0194 | 0.0407 | 0.1809 | 1.33 |
+| 2 | 16 | 13,002 | 0.0147 | 0.0324 | 0.0392 | 0.1725 | 2.20 |
+| 2 | 32 | 26,506 | 0.0168 | 0.0643 | 0.0399 | 0.1731 | 3.82 |
+| 2 | 64 | 55,050 | 0.0210 | 0.1275 | 0.0441 | 0.1653 | 6.08 |
+| 1 | 128 | 101,770 | 0.0222 | 0.2188 | 0.0506 | 0.1306 | 9.84 |
+| 2 | 128 | 118,282 | 0.0282 | 0.2581 | 0.0509 | 0.1987 | 9.15 |
+| 4 | 128 | 151,306 | 0.0417 | 0.3400 | 0.0755 | 0.2695 | 8.15 |
+| 8 | 128 | 217,354 | 0.0631 | 0.5007 | 0.1189 | 0.4722 | 7.93 |
+| 2 | 256 | 269,322 | 0.0467 | 0.5751 | 0.0754 | 0.2415 | 12.30 |
+| 2 | 512 | 669,706 | 0.0963 | 1.3945 | 0.1672 | 0.1902 | 14.48 |
+| 2 | 1024 | 1,863,690 | 0.2430 | 3.9199 | 0.3793 | 0.1939 | 16.13 |
 <!-- END table:dense_scaling -->
+
+<img src="../../docs/images/dense_scaling.png" alt="Dense neural network benchmark results with batch size 32" width="800">
 
 ### Batch-size scaling
 
@@ -121,31 +108,41 @@ Median of three repetitions, 8,192 sample presentations per point.
 <!-- BEGIN table:batch_scaling -->
 | depth | width | params | batch | steps | athena (s) | neural-fortran (s) | pytorch cpu (s) | pytorch mps (s) | relative (nf / athena) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2 | 16 | 13,002 | 1 | 8,192 | 0.103311 | 0.073931 | 0.945262 | 5.903192 | 0.716 |
-| 2 | 128 | 118,282 | 1 | 8,192 | 0.357733 | 0.616002 | 1.520308 | 5.955800 | 1.722 |
-| 8 | 128 | 217,354 | 1 | 8,192 | 0.683349 | 1.153625 | 3.551971 | 15.357823 | 1.688 |
-| 2 | 1024 | 1,863,690 | 1 | 8,192 | 3.492825 | 9.721576 | 16.299616 | 6.297244 | 2.783 |
-| 2 | 16 | 13,002 | 2 | 4,096 | 0.098206 | 0.052313 | 0.511573 | 2.788873 | 0.533 |
-| 2 | 128 | 118,282 | 2 | 4,096 | 0.179738 | 0.430941 | 0.826498 | 2.823231 | 2.398 |
-| 8 | 128 | 217,354 | 2 | 4,096 | 0.393952 | 0.819830 | 1.645292 | 7.311105 | 2.081 |
-| 2 | 1024 | 1,863,690 | 2 | 4,096 | 2.343521 | 6.792180 | 6.653498 | 2.936316 | 2.898 |
-| 2 | 16 | 13,002 | 4 | 2,048 | 0.041003 | 0.041393 | 0.333314 | 1.376170 | 1.010 |
-| 2 | 128 | 118,282 | 4 | 2,048 | 0.098910 | 0.340225 | 0.448144 | 1.410135 | 3.440 |
-| 8 | 128 | 217,354 | 4 | 2,048 | 0.218865 | 0.651247 | 0.877685 | 3.756753 | 2.976 |
-| 2 | 1024 | 1,863,690 | 4 | 2,048 | 1.190776 | 5.231421 | 3.374873 | 1.529998 | 4.393 |
-| 2 | 16 | 13,002 | 8 | 1,024 | 0.026730 | 0.035775 | 0.164726 | 0.698949 | 1.338 |
-| 2 | 128 | 118,282 | 8 | 1,024 | 0.059193 | 0.294803 | 0.227672 | 0.699818 | 4.980 |
-| 8 | 128 | 217,354 | 8 | 1,024 | 0.131351 | 0.567671 | 0.425090 | 1.808876 | 4.322 |
-| 2 | 1024 | 1,863,690 | 8 | 1,024 | 0.647786 | 4.477029 | 1.924588 | 0.746478 | 6.911 |
-| 2 | 16 | 13,002 | 16 | 512 | 0.018868 | 0.033045 | 0.082270 | 0.344036 | 1.751 |
-| 2 | 128 | 118,282 | 16 | 512 | 0.039224 | 0.271955 | 0.115925 | 0.360458 | 6.933 |
-| 8 | 128 | 217,354 | 16 | 512 | 0.086614 | 0.523718 | 0.207466 | 0.934711 | 6.047 |
-| 2 | 1024 | 1,863,690 | 16 | 512 | 0.368833 | 4.098698 | 1.020473 | 0.379654 | 11.113 |
-| 2 | 16 | 13,002 | 32 | 256 | 0.014885 | 0.031817 | 0.043952 | 0.172452 | 2.138 |
-| 2 | 128 | 118,282 | 32 | 256 | 0.029006 | 0.258687 | 0.057365 | 0.179340 | 8.918 |
-| 8 | 128 | 217,354 | 32 | 256 | 0.065822 | 0.503734 | 0.115434 | 0.471379 | 7.653 |
-| 2 | 1024 | 1,863,690 | 32 | 256 | 0.245264 | 3.915281 | 0.431971 | 0.194138 | 15.964 |
+| 2 | 16 | 13,002 | 1 | 8,192 | 0.1066 | 0.0759 | 1.0620 | 7.0794 | 0.712 |
+| 2 | 128 | 118,282 | 1 | 8,192 | 0.3610 | 0.6059 | 1.6157 | 7.8573 | 1.678 |
+| 8 | 128 | 217,354 | 1 | 8,192 | 0.6885 | 1.1389 | 3.6818 | 20.1758 | 1.654 |
+| 2 | 1024 | 1,863,690 | 1 | 8,192 | 3.4419 | 9.6979 | 17.0581 | 7.7085 | 2.818 |
+| 2 | 16 | 13,002 | 2 | 4,096 | 0.1018 | 0.0537 | 0.5766 | 3.4828 | 0.527 |
+| 2 | 128 | 118,282 | 2 | 4,096 | 0.1837 | 0.4252 | 0.7878 | 3.5504 | 2.315 |
+| 8 | 128 | 217,354 | 2 | 4,096 | 0.3987 | 0.8018 | 1.9860 | 9.1163 | 2.011 |
+| 2 | 1024 | 1,863,690 | 2 | 4,096 | 2.2979 | 6.6153 | 6.7820 | 3.5875 | 2.879 |
+| 2 | 16 | 13,002 | 4 | 2,048 | 0.0433 | 0.0431 | 0.3118 | 1.7633 | 0.995 |
+| 2 | 128 | 118,282 | 4 | 2,048 | 0.0942 | 0.3352 | 0.4208 | 1.7871 | 3.557 |
+| 8 | 128 | 217,354 | 4 | 2,048 | 0.2203 | 0.6367 | 0.9849 | 4.3448 | 2.891 |
+| 2 | 1024 | 1,863,690 | 4 | 2,048 | 1.1725 | 5.1165 | 3.4678 | 1.8505 | 4.364 |
+| 2 | 16 | 13,002 | 8 | 1,024 | 0.0276 | 0.0373 | 0.1619 | 0.8850 | 1.352 |
+| 2 | 128 | 118,282 | 8 | 1,024 | 0.0602 | 0.2893 | 0.2086 | 0.8945 | 4.808 |
+| 8 | 128 | 217,354 | 8 | 1,024 | 0.1313 | 0.5543 | 0.4778 | 2.1862 | 4.220 |
+| 2 | 1024 | 1,863,690 | 8 | 1,024 | 0.6684 | 4.4348 | 1.7858 | 0.9207 | 6.635 |
+| 2 | 16 | 13,002 | 16 | 512 | 0.0212 | 0.0346 | 0.0911 | 0.4481 | 1.632 |
+| 2 | 128 | 118,282 | 16 | 512 | 0.0400 | 0.2679 | 0.1073 | 0.4430 | 6.690 |
+| 8 | 128 | 217,354 | 16 | 512 | 0.0863 | 0.5126 | 0.2398 | 1.0677 | 5.940 |
+| 2 | 1024 | 1,863,690 | 16 | 512 | 0.3621 | 4.0338 | 0.8860 | 0.4711 | 11.138 |
+| 2 | 16 | 13,002 | 32 | 256 | 0.0168 | 0.0334 | 0.0441 | 0.2341 | 1.985 |
+| 2 | 128 | 118,282 | 32 | 256 | 0.0301 | 0.2581 | 0.0607 | 0.2470 | 8.563 |
+| 8 | 128 | 217,354 | 32 | 256 | 0.0636 | 0.4923 | 0.1275 | 0.5380 | 7.741 |
+| 2 | 1024 | 1,863,690 | 32 | 256 | 0.2390 | 3.8519 | 0.4123 | 0.2314 | 16.115 |
+| 2 | 16 | 13,002 | 128 | 64 | 0.0129 | 0.0323 | 0.0148 | 0.0584 | 2.501 |
+| 2 | 128 | 118,282 | 128 | 64 | 0.0233 | 0.2479 | 0.0232 | 0.0621 | 10.648 |
+| 8 | 128 | 217,354 | 128 | 64 | 0.0496 | 0.4783 | 0.0510 | 0.1405 | 9.641 |
+| 2 | 1024 | 1,863,690 | 128 | 64 | 0.1608 | 3.7048 | 0.3379 | 0.0615 | 23.046 |
+| 2 | 16 | 13,002 | 256 | 32 | 0.0115 | 0.0326 | 0.0115 | 0.0307 | 2.824 |
+| 2 | 128 | 118,282 | 256 | 32 | 0.0228 | 0.2470 | 0.0188 | 0.0306 | 10.843 |
+| 8 | 128 | 217,354 | 256 | 32 | 0.0477 | 0.4748 | 0.0392 | 0.0733 | 9.957 |
+| 2 | 1024 | 1,863,690 | 256 | 32 | 0.1377 | 3.6800 | 0.2019 | 0.0330 | 26.728 |
 <!-- END table:batch_scaling -->
+
+<img src="../../docs/images/batch_scaling.png" alt="Batch scaling benchmark results" width="800">
 
 ### Manual-loop scaling (batch 1)
 
@@ -154,23 +151,25 @@ Median of three repetitions, 2,048 steps per repetition.
 <!-- BEGIN table:manual_scaling -->
 | depth | width | params | athena (s) | neural-fortran (s) | pytorch cpu (s) | pytorch mps (s) | relative (nf / athena) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2 | 1 | 807 | 0.020917 | 0.005144 | 0.218284 | 1.455561 | 0.25 |
-| 2 | 2 | 1,606 | 0.020659 | 0.005068 | 0.217453 | 1.433908 | 0.25 |
-| 2 | 4 | 3,210 | 0.019535 | 0.007266 | 0.219169 | 1.472402 | 0.37 |
-| 2 | 8 | 6,442 | 0.021227 | 0.010258 | 0.220339 | 1.472249 | 0.48 |
-| 2 | 16 | 13,002 | 0.024489 | 0.018243 | 0.224696 | 1.465204 | 0.74 |
-| 2 | 32 | 26,506 | 0.036935 | 0.037009 | 0.248584 | 1.457658 | 1.00 |
-| 2 | 64 | 55,050 | 0.051923 | 0.073848 | 0.277822 | 1.481892 | 1.42 |
-| 1 | 128 | 101,770 | 0.067212 | 0.130359 | 0.277406 | 1.116885 | 1.94 |
-| 2 | 128 | 118,282 | 0.084466 | 0.153950 | 0.374926 | 1.472328 | 1.82 |
-| 4 | 128 | 151,306 | 0.113486 | 0.198000 | 0.500984 | 2.271409 | 1.74 |
-| 8 | 128 | 217,354 | 0.163903 | 0.288830 | 0.874500 | 3.826796 | 1.76 |
-| 2 | 256 | 269,322 | 0.151436 | 0.341713 | 0.546250 | 1.520675 | 2.26 |
-| 2 | 512 | 669,706 | 0.337126 | 0.842815 | 1.525465 | 1.557552 | 2.50 |
-| 2 | 1024 | 1,863,690 | 0.864033 | 2.421330 | 4.148202 | 1.589371 | 2.80 |
-| 2 | 2048 | 5,824,522 | 3.882611 | 10.078633 | 7.722308 | 2.001465 | 2.60 |
-| 2 | 4096 | 20,037,642 | 19.193074 | 37.690443 | 34.222282 | 6.613885 | 1.96 |
+| 2 | 1 | 807 | 0.0209 | 0.0051 | 0.2183 | 1.4556 | 0.25 |
+| 2 | 2 | 1,606 | 0.0207 | 0.0051 | 0.2175 | 1.4339 | 0.25 |
+| 2 | 4 | 3,210 | 0.0195 | 0.0073 | 0.2192 | 1.4724 | 0.37 |
+| 2 | 8 | 6,442 | 0.0212 | 0.0103 | 0.2203 | 1.4722 | 0.48 |
+| 2 | 16 | 13,002 | 0.0245 | 0.0182 | 0.2247 | 1.4652 | 0.74 |
+| 2 | 32 | 26,506 | 0.0369 | 0.0370 | 0.2486 | 1.4577 | 1.00 |
+| 2 | 64 | 55,050 | 0.0519 | 0.0738 | 0.2778 | 1.4819 | 1.42 |
+| 1 | 128 | 101,770 | 0.0672 | 0.1304 | 0.2774 | 1.1169 | 1.94 |
+| 2 | 128 | 118,282 | 0.0845 | 0.1540 | 0.3749 | 1.4723 | 1.82 |
+| 4 | 128 | 151,306 | 0.1135 | 0.1980 | 0.5010 | 2.2714 | 1.74 |
+| 8 | 128 | 217,354 | 0.1639 | 0.2888 | 0.8745 | 3.8268 | 1.76 |
+| 2 | 256 | 269,322 | 0.1514 | 0.3417 | 0.5462 | 1.5207 | 2.26 |
+| 2 | 512 | 669,706 | 0.3371 | 0.8428 | 1.5255 | 1.5576 | 2.50 |
+| 2 | 1024 | 1,863,690 | 0.8640 | 2.4213 | 4.1482 | 1.5894 | 2.80 |
+| 2 | 2048 | 5,824,522 | 3.8826 | 10.0786 | 7.7223 | 2.0015 | 2.60 |
+| 2 | 4096 | 20,037,642 | 19.1931 | 37.6904 | 34.2223 | 6.6139 | 1.96 |
 <!-- END table:manual_scaling -->
+
+<img src="../../docs/images/manual_scaling.png" alt="Manual-loop scaling benchmark results with batch size 1" width="800">
 
 ### PINN scaling
 
@@ -182,16 +181,18 @@ neural-fortran has no PINN implementation, so only athena and PyTorch are compar
 <!-- BEGIN table:pinn_scaling -->
 | depth | width | params | athena (s) | pytorch cpu (s) | pytorch mps (s) | relative (pytorch cpu / athena) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 4 | 8 | 249 | 0.195107 | 0.182815 | 1.151207 | 0.94 |
-| 4 | 16 | 881 | 0.229143 | 0.246193 | 1.209968 | 1.07 |
-| 2 | 50 | 2,751 | 0.326676 | 0.256269 | 0.826540 | 0.78 |
-| 4 | 32 | 3,297 | 0.353546 | 0.328751 | 1.257012 | 0.93 |
-| 4 | 50 | 7,851 | 0.646154 | 0.505974 | 1.281231 | 0.78 |
-| 4 | 64 | 12,737 | 0.675143 | 0.522001 | 1.283018 | 0.77 |
-| 6 | 50 | 12,951 | 0.976271 | 0.705290 | 1.782472 | 0.72 |
-| 8 | 50 | 18,051 | 1.303030 | 0.914199 | 2.272811 | 0.70 |
-| 4 | 128 | 50,049 | 1.378355 | 1.065339 | 1.308772 | 0.77 |
+| 4 | 8 | 249 | 0.1951 | 0.1828 | 1.1512 | 0.94 |
+| 4 | 16 | 881 | 0.2291 | 0.2462 | 1.2100 | 1.07 |
+| 2 | 50 | 2,751 | 0.3267 | 0.2563 | 0.8265 | 0.78 |
+| 4 | 32 | 3,297 | 0.3535 | 0.3288 | 1.2570 | 0.93 |
+| 4 | 50 | 7,851 | 0.6462 | 0.5060 | 1.2812 | 0.78 |
+| 4 | 64 | 12,737 | 0.6751 | 0.5220 | 1.2830 | 0.77 |
+| 6 | 50 | 12,951 | 0.9763 | 0.7053 | 1.7825 | 0.72 |
+| 8 | 50 | 18,051 | 1.3030 | 0.9142 | 2.2728 | 0.70 |
+| 4 | 128 | 50,049 | 1.3784 | 1.0653 | 1.3088 | 0.77 |
 <!-- END table:pinn_scaling -->
+
+<img src="../../docs/images/pinn_scaling.png" alt="PINN scaling benchmark results with batch size 1" width="800">
 
 ### Dense MNIST
 
@@ -257,9 +258,35 @@ benchmark,library,device,threads,depth,width,params,batch,samples,steps,repeats,
 presentations divided by wall time, so batch sweeps use `samples x epochs`.
 Fields that do not apply to a benchmark are blank.
 
+## Tables and plots
+
+To generate the tables, run the benchmarks with `OUTPUT=results/...` first; a fresh clone has no CSV files.
+The published tables compare the two Fortran libraries; the PyTorch scripts write rows to the same CSV, and the table tool adds `pytorch <device> (s)` columns when those rows are present.
+
+Print markdown tables from one or more result files:
+
+```sh
+python3 make_tables.py results/*.csv
+```
+
+Replace the marker-delimited tables in a README:
+
+```sh
+python3 make_tables.py results/*.csv --update README.md
+```
+
+Later rows override earlier rows for the same library and configuration, so append order matters.
+
+Plot parameters against throughput:
+
+```sh
+python3 plot_benchmarks.py results/*.csv --output results/benchmarks.png
+```
+
 ## Notes
 
-- Convolutional MNIST is a near-match (1,563 vs 1,562 batches); its accuracy is
+- Convolutional MNIST is a near-match (1,563 for athena and PyTorch vs 1,562 batches
+  for neural-fortran); its accuracy is
   indicative, not a library-quality comparison.
 - neural-fortran samples batches with replacement while athena shuffles, and the
   libraries initialise weights differently, so accuracy differences are not
@@ -268,3 +295,7 @@ Fields that do not apply to a benchmark are blank.
   convergence comparisons.
 - athena's input copy is inside the timed `train` call, which biases its times
   conservatively.
+- The dense and scaling results use `OMP_NUM_THREADS=1`, the runners pin it by default,
+  and the CSV `threads` column records the actual count for every row.
+- neural-fortran's MSE is sum/n (and same for PyTorch, the athena developers believe) while athena's is
+  mean/2, so the learning rate athena is double that of the other libraries to match effective gradients.
