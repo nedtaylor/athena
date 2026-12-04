@@ -77,7 +77,7 @@ contains
 
 
 !###############################################################################
-  subroutine release_batch_input(this)
+  module subroutine release_batch_input(this)
     !! Release the growable list of real-valued input records.
     implicit none
 
@@ -101,7 +101,7 @@ contains
 
 
 !###############################################################################
-  subroutine release_runtime_data(this)
+  module subroutine release_runtime_data(this)
     !! Release runtime arrays and temporary forward state held by a network
     implicit none
 
@@ -147,7 +147,7 @@ contains
 
 
 !###############################################################################
-  subroutine release_owned_params(this)
+  module subroutine release_owned_params(this)
     !! Release parameter nodes cloned into this network by network%copy
     implicit none
 

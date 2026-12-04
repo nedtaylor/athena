@@ -19,7 +19,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-DEFAULT_DATA_DIR = (SCRIPT_DIR / "../../../../DMNIST").resolve()
+DEFAULT_DATA_DIR = (SCRIPT_DIR / "../../../MNIST-txt").resolve()
 DEFAULT_TRAIN_FILE = "MNIST_train.txt"
 DEFAULT_TEST_FILE = "MNIST_test.txt"
 
@@ -64,11 +64,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--train-file", default=DEFAULT_TRAIN_FILE)
     parser.add_argument("--test-file", default=DEFAULT_TEST_FILE)
-    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=0.01)
     parser.add_argument("--momentum", type=float, default=0.9)
-    parser.add_argument("--threads", type=int, default=8)
+    parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--device", choices=("cpu", "cuda", "mps", "auto"), default="cpu")
     parser.add_argument("--num-workers", type=int, default=0)

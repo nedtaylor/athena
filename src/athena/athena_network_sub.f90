@@ -1366,7 +1366,7 @@ contains
     ! Arguments
     class(network_type), intent(inout) :: this
     !! Instance of network
-    class(container_layer_type), dimension(:), intent(in) :: container
+    class(container_layer_type), dimension(:), intent(in), target :: container
     !! Container to set segments for
     integer, intent(inout) :: seg_count
     !! Count of segments
