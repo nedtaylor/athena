@@ -333,9 +333,9 @@ program custom_layer_io
   end if
 
   open(newunit=unit, file=text_file)
-  close(unit)!, status="delete")
+  close(unit, status="delete")
   open(newunit=unit, file=onnx_file)
-  close(unit)!, status="delete")
+  close(unit, status="delete")
 
   if(success)then
      write(*,*) 'custom_layer_io example passed'
