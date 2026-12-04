@@ -32,7 +32,7 @@ module bench_scaling
   integer, parameter :: num_manual_repeats = 3
 
   !! Batch-size sweep: the batched train protocol at several batch sizes.
-  integer, parameter :: batch_sizes(6) = [1, 2, 4, 8, 16, 32]
+  integer, parameter :: batch_sizes(8) = [1, 2, 4, 8, 16, 32, 128, 256]
   integer, parameter :: num_batch_sizes = size(batch_sizes)
   integer, parameter :: batch_epochs = 4
   integer, parameter :: batch_samples = num_samples * batch_epochs

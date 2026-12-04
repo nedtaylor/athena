@@ -16,6 +16,9 @@ installs the context, and diffstruc's `effective_threads` resolves the count
 for athena's own `!$omp` loops while `team_size` does the same for diffstruc
 kernels.
 
+> [!NOTE]
+> neural-fortran is not included in this benchmark yet. This is because the athena developers do not yet understand coarrays and how their parallelisation works, so have not tried to run neural-fortran in a multi-threaded scenario. The developers expect that neural-fortran would outpace athena in multi-threaded scenarios, but this has not been tested yet.
+
 ## Run
 
 ```bash

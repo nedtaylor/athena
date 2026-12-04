@@ -201,16 +201,20 @@ def render_scaling(benchmark, configs):
     if batch_table:
         columns += BATCH_COLUMNS
 
-    columns += [(f"{label} (s)", label, ".6f") for label in libraries]
+    columns += [(f"{label} (s)", label, ".4f") for label in libraries]
 
     if benchmark == "pinn_scaling":
         relative_label = next(
             (label for label in libraries if label.startswith("pytorch")),
             None,
         )
+        relative_header = (
+            f"relative ({relative_label} / athena)" if relative_label else None
+        )
         digits = 2
     else:
         relative_label = "neural-fortran"
+        relative_header = "relative (nf / athena)"
         digits = 3 if batch_table else 2
 
     has_relative = relative_label is not None and any(
@@ -220,7 +224,7 @@ def render_scaling(benchmark, configs):
 
     if has_relative:
         columns.append(
-            (f"relative ({relative_label} / athena)", "relative", ".3f")
+            (relative_header, "relative", ".3f")
         )
 
     def sort_key(item):
