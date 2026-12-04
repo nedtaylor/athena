@@ -21,6 +21,24 @@ program test_onnx_duvenaud_gnn
 
 
 !-------------------------------------------------------------------------------
+! Text save/read round-trip.
+!-------------------------------------------------------------------------------
+  block
+    type(network_type) :: text_network
+    integer :: unit
+
+    call network%print('test_duvenaud_model.txt')
+    call text_network%read('test_duvenaud_model.txt')
+    call compile_duvenaud_network(text_network)
+    output_new = evaluate_graph_network(text_network, graphs)
+    call require_close(output_new, output_ref, &
+         'text round-trip changed Duvenaud network output')
+    open(newunit=unit, file='test_duvenaud_model.txt')
+    close(unit, status='delete')
+  end block
+
+
+!-------------------------------------------------------------------------------
 ! Validate ATHENA-metadata and expanded-import paths.
 !-------------------------------------------------------------------------------
   call write_onnx('test_duvenaud_model.json', network)

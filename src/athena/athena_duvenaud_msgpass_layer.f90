@@ -497,7 +497,8 @@ contains
             ( this%max_vertex_degree - this%min_vertex_degree + 1 )
     end do
     this%num_params_readout = &
-         sum( this%num_vertex_features * this%num_outputs )
+         sum( this%num_vertex_features(1:this%num_time_steps) ) * &
+         this%num_outputs
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output_shape)) deallocate(this%output_shape)
@@ -544,6 +545,8 @@ contains
     !---------------------------------------------------------------------------
     ! Allocate weight, weight steps (velocities), output, and activation
     !---------------------------------------------------------------------------
+    if(allocated(this%weight_shape)) deallocate(this%weight_shape)
+    if(allocated(this%params)) deallocate(this%params)
     allocate(this%weight_shape(3,2*this%num_time_steps))
     allocate(this%params(this%num_time_steps*2))
     do t = 1, this%num_time_steps
@@ -675,6 +678,9 @@ contains
     write(fmt,'("(3X,""NUM_EDGE_FEATURES ="",",I0,"(1X,I0))")') &
          this%num_time_steps + 1
     write(unit,fmt) this%num_edge_features
+    write(unit,'(3X,"MIN_VERTEX_DEGREE = ",I0)') this%min_vertex_degree
+    write(unit,'(3X,"MAX_VERTEX_DEGREE = ",I0)') this%max_vertex_degree
+    write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
 
     if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit, identifier='MESSAGE')
@@ -702,6 +708,10 @@ contains
 !###############################################################################
   subroutine read_duvenaud(this, unit, verbose)
     !! Read the message passing layer
+    use athena__tools_infile, only: assign_val, assign_vec, get_val, move
+    use coreutils, only: stop_program, to_lower, to_upper, icount
+    use athena__activation, only: read_activation
+    use athena__initialiser, only: initialiser_setup
     implicit none
 
     ! Arguments
@@ -711,6 +721,224 @@ contains
     !! Unit to read from
     integer, optional, intent(in) :: verbose
     !! Verbosity level
+
+    ! Local variables
+    integer :: stat
+    !! Status of read
+    integer :: verbose_ = 0
+    !! Verbosity level
+    integer :: t, j, k, c, itmp1, iline
+    !! Loop variables and temporary integer
+    integer :: num_time_steps = 0
+    !! Number of time steps
+    integer :: min_vertex_degree = 1
+    !! Minimum vertex degree
+    integer :: max_vertex_degree = 0
+    !! Maximum vertex degree
+    integer :: num_outputs = 0
+    !! Number of outputs
+    character(14) :: kernel_initialiser_name=''
+    !! Initialiser name
+    class(base_actv_type), allocatable :: activation
+    !! Message activation function
+    class(base_actv_type), allocatable :: activation_readout
+    !! Readout activation function
+    class(base_init_type), allocatable :: kernel_initialiser
+    !! Initialiser
+    integer, dimension(:), allocatable :: num_vertex_features
+    !! Number of vertex features
+    integer, dimension(:), allocatable :: num_edge_features
+    !! Number of edge features
+    character(256) :: buffer, tag, err_msg
+    !! Buffer, tag, and error message
+    real(real32), allocatable, dimension(:) :: data_list
+    !! Data list
+    integer :: param_line, final_line
+    !! Parameter line number
+    integer :: n
+
+    ! Initialise optional arguments
+    !---------------------------------------------------------------------------
+    if(present(verbose)) verbose_ = verbose
+
+
+    ! Loop over tags in layer card
+    !---------------------------------------------------------------------------
+    iline = 0
+    param_line = 0
+    final_line = 0
+    tag_loop: do
+
+       ! Check for end of file
+       !------------------------------------------------------------------------
+       read(unit,'(A)',iostat=stat) buffer
+       if(stat.ne.0)then
+          write(err_msg,'("file encountered error (EoF?) before END ",A)') &
+               to_upper(this%name)
+          call stop_program(err_msg)
+          return
+       end if
+       if(trim(adjustl(buffer)).eq."") cycle tag_loop
+
+       ! Check for end of layer card
+       !------------------------------------------------------------------------
+       if(trim(adjustl(buffer)).eq."END "//to_upper(trim(this%name)))then
+          final_line = iline
+          backspace(unit)
+          exit tag_loop
+       end if
+       iline = iline + 1
+
+       tag = trim(adjustl(buffer))
+       if(scan(buffer,"=").ne.0) tag = trim(tag(:scan(tag,"=")-1))
+
+       ! Read parameters from file
+       !------------------------------------------------------------------------
+       select case(trim(tag))
+       case("NUM_TIME_STEPS")
+          call assign_val(buffer, num_time_steps, itmp1)
+       case("NUM_VERTEX_FEATURES")
+          itmp1 = icount(get_val(buffer))
+          if(allocated(num_vertex_features)) deallocate(num_vertex_features)
+          allocate(num_vertex_features(itmp1), source=0)
+          call assign_vec(buffer, num_vertex_features, itmp1)
+       case("NUM_EDGE_FEATURES")
+          itmp1 = icount(get_val(buffer))
+          if(allocated(num_edge_features)) deallocate(num_edge_features)
+          allocate(num_edge_features(itmp1), source=0)
+          call assign_vec(buffer, num_edge_features, itmp1)
+       case("MIN_VERTEX_DEGREE")
+          call assign_val(buffer, min_vertex_degree, itmp1)
+       case("MAX_VERTEX_DEGREE")
+          call assign_val(buffer, max_vertex_degree, itmp1)
+       case("NUM_OUTPUTS")
+          call assign_val(buffer, num_outputs, itmp1)
+       case("KERNEL_INITIALISER", "KERNEL_INIT", "KERNEL_INITIALIZER")
+          call assign_val(buffer, kernel_initialiser_name, itmp1)
+       case("WEIGHTS")
+          kernel_initialiser_name = 'zeros'
+          param_line = iline
+       case default
+          if(index(trim(adjustl(buffer)), "ACTIVATION") .eq. 1)then
+             iline = iline - 1
+             backspace(unit)
+             if(index(to_upper(trim(adjustl(buffer))), "READOUT") .gt. 0)then
+                activation_readout = read_activation(unit, iline)
+             else
+                activation = read_activation(unit, iline)
+             end if
+             cycle tag_loop
+          end if
+          ! Don't look for "e" due to scientific notation of numbers
+          ! ... i.e. exponent (E+00)
+          if(scan(to_lower(trim(adjustl(buffer))),&
+               'abcdfghijklmnopqrstuvwxyz').eq.0)then
+             cycle tag_loop
+          elseif(tag(:3).eq.'END')then
+             cycle tag_loop
+          end if
+          write(err_msg,'("Unrecognised line in input file: ",A)') &
+               trim(adjustl(buffer))
+          call stop_program(err_msg)
+          return
+       end select
+    end do tag_loop
+    kernel_initialiser = initialiser_setup(kernel_initialiser_name)
+
+
+    ! Set hyperparameters and initialise layer
+    !---------------------------------------------------------------------------
+    if(num_time_steps.lt.1)then
+       call stop_program("NUM_TIME_STEPS not found in DUVENAUD card")
+       return
+    end if
+    if(.not.allocated(num_vertex_features) .or. &
+         .not.allocated(num_edge_features))then
+       call stop_program( &
+            "NUM_VERTEX_FEATURES or NUM_EDGE_FEATURES missing in DUVENAUD card")
+       return
+    end if
+    call this%set_hyperparams( &
+         num_time_steps = num_time_steps, &
+         num_vertex_features = num_vertex_features, &
+         num_edge_features = num_edge_features, &
+         min_vertex_degree = min_vertex_degree, &
+         max_vertex_degree = max_vertex_degree, &
+         num_outputs = num_outputs, &
+         message_activation = activation, &
+         readout_activation = activation_readout, &
+         kernel_initialiser = kernel_initialiser, &
+         verbose = verbose_ &
+    )
+    call this%init(input_shape=[this%num_vertex_features(0), &
+         this%num_edge_features(0)])
+
+
+    ! Check if WEIGHTS card was found
+    !---------------------------------------------------------------------------
+    if(param_line.eq.0)then
+       if(verbose_.gt.0)then
+          write(0,*) "WARNING: WEIGHTS card in "// &
+               to_upper(trim(this%name))//" not found"
+       end if
+    else
+       call move(unit, param_line - iline, iostat=stat)
+       do t = 1, this%num_time_steps
+          allocate(data_list(this%num_params_msg(t)), source=0._real32)
+          c = 1
+          k = 1
+          data_concat_loop: do while(c.le.this%num_params_msg(t))
+             read(unit,'(A)',iostat=stat) buffer
+             if(stat.ne.0) exit data_concat_loop
+             k = icount(buffer)
+             read(buffer,*,iostat=stat) (data_list(j),j=c,c+k-1)
+             c = c + k
+          end do data_concat_loop
+          this%params(t)%val(:,1) = data_list(1:this%num_params_msg(t))
+          deallocate(data_list)
+       end do
+
+       allocate(data_list(this%num_params_readout), source=0._real32)
+       c = 1
+       k = 1
+       readout_concat_loop: do while(c.le.this%num_params_readout)
+          read(unit,'(A)',iostat=stat) buffer
+          if(stat.ne.0) exit readout_concat_loop
+          k = icount(buffer)
+          read(buffer,*,iostat=stat) (data_list(j),j=c,c+k-1)
+          c = c + k
+       end do readout_concat_loop
+       c = 1
+       do t = 1, this%num_time_steps
+          n = size(this%params(t+this%num_time_steps)%val(:,1))
+          this%params(t+this%num_time_steps)%val(:,1) = &
+               data_list(c:c+n-1)
+          c = c + n
+       end do
+       deallocate(data_list)
+
+       ! Check for end of weights card
+       !------------------------------------------------------------------------
+       read(unit,'(A)') buffer
+       if(trim(adjustl(buffer)).ne."END WEIGHTS")then
+          write(err_msg,'("END WEIGHTS not where expected: ",A)') &
+               trim(adjustl(buffer))
+          call stop_program(err_msg)
+          return
+       end if
+    end if
+
+
+    !---------------------------------------------------------------------------
+    ! Check for end of layer card
+    !---------------------------------------------------------------------------
+    read(unit,'(A)') buffer
+    if(trim(adjustl(buffer)).ne."END "//to_upper(trim(this%name)))then
+       write(err_msg,'("END ",A," not where expected")') to_upper(this%name)
+       call stop_program(err_msg)
+       return
+    end if
+
   end subroutine read_duvenaud
 !###############################################################################
 

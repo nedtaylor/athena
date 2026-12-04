@@ -38,6 +38,8 @@ module athena__avgpool1d_layer
      !! Set hyperparameters for 1D average pooling layer
      procedure, pass(this) :: read => read_avgpool1d
      !! Read 1D average pooling layer from file
+     procedure, pass(this) :: build_from_onnx => build_from_onnx_avgpool1d
+     !! Build 1D average pooling layer from ONNX node
 
      procedure, pass(this) :: forward => forward_avgpool1d
      !! Forward propagation derived type handler

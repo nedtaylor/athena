@@ -283,6 +283,7 @@ contains
     ! Write initial parameters
     !---------------------------------------------------------------------------
     write(unit,'(3X,"INPUT_RANK = ",I0)') this%input_rank
+    write(unit,'(3X,"INDEX = ",I0)') this%index
     write(fmt,'("(3X,""INPUT_SHAPE ="",",I0,"(1X,I0))")') size(this%input_shape)
     write(unit,fmt) this%input_shape
     write(unit,'(3X,"USE_GRAPH_INPUT = ",L1)') this%use_graph_input
@@ -317,6 +318,8 @@ contains
     ! Local variables
     integer :: input_rank = 0
     !! Rank of the input data
+    integer :: index = 1
+    !! Index of the input layer
     integer, dimension(:), allocatable :: input_shape
     !! Shape of the input data
     logical :: use_graph_input = .false.
@@ -360,6 +363,8 @@ contains
        select case(trim(tag))
        case("INPUT_RANK")
           call assign_val(buffer, input_rank, itmp1)
+       case("INDEX")
+          call assign_val(buffer, index, itmp1)
        case("INPUT_SHAPE")
           itmp1 = icount(get_val(buffer))
           allocate(input_shape(itmp1))
@@ -392,6 +397,7 @@ contains
     !---------------------------------------------------------------------------
     call this%set_hyperparams( &
          input_rank = input_rank, &
+         index = index, &
          use_graph_input = use_graph_input, &
          verbose = verbose_ &
     )

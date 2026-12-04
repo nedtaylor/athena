@@ -105,10 +105,13 @@ contains
 !##############################################################################!
 
 !###############################################################################
-  module subroutine print(this, file)
+  module subroutine print(this, file, verbose, status, errmsg)
     !! Print the network to a file
     use coreutils, only: to_upper
     use athena__io_utils, only: athena__version__
+    use athena__misc_types, only: ATHENA_MODEL_OK, ATHENA_MODEL_INVALID, &
+         ATHENA_MODEL_IO_ERROR
+    use, intrinsic :: iso_fortran_env, only: int64
     implicit none
 
     ! Arguments
@@ -116,6 +119,12 @@ contains
     !! Instance of network
     character(*), intent(in) :: file
     !! File to print the network to
+    integer, optional, intent(in) :: verbose
+    !! Verbosity level
+    integer, optional, intent(out) :: status
+    !! Write status
+    character(*), optional, intent(out) :: errmsg
+    !! Write error message
 
     ! Local variables
     integer :: l, e, unit
@@ -126,89 +135,148 @@ contains
     !! Symbolic operators
     character(256) :: in_str, out_str, err_msg
     !! Formatted navigation lists and error message
+    character(128) :: layer_name
+    !! Layer label used in diagnostics
     integer, dimension(:), allocatable :: input_list, output_list
+    integer :: verbose_, status_, stat, num_params, num_layers
+    !! Verbosity, status, I/O status, parameter count, layer count
+    character(512) :: errmsg_
+    !! Internal error message
+    integer(int64) :: estimated_bytes
+    !! Estimated serialised size
 
-    ! Refuse lossy serialisation before opening the destination file.
+    verbose_ = 0
+    if(present(verbose)) verbose_ = verbose
+    status_ = ATHENA_MODEL_OK
+    errmsg_ = ''
+
+    ! Refuse lossy serialisation before opening the output file.
     if(allocated(this%model))then
        do l = 1, size(this%model, dim=1)
           if(.not.allocated(this%model(l)%layer))then
-             write(err_msg,'("network print: layer ",I0," is not allocated")') l
-             call stop_program(trim(err_msg))
-             return
+             status_ = ATHENA_MODEL_INVALID
+             write(errmsg_,'("network print: layer ",I0," is not allocated")') l
+             exit
           end if
           if(.not.this%model(l)%layer%is_serialisable())then
-             write(err_msg,'("network print: layer ",I0," (",A,") &
+             status_ = ATHENA_MODEL_INVALID
+             if(allocated(this%model(l)%layer%name))then
+                layer_name = trim(this%model(l)%layer%name)
+             else
+                layer_name = trim(this%model(l)%layer%type)
+             end if
+             write(errmsg_,'("network print: layer ",I0," (",A,") &
                   &is not serialisable; custom/residual blocks have no &
-                  &text reader")') l, trim(this%model(l)%layer%name)
-             call stop_program(trim(err_msg))
-             return
+                  &text reader")') l, trim(layer_name)
+             exit
           end if
        end do
     end if
 
-    open(newunit=unit,file=file,status='replace')
+    ! Pre-write conservative estimate: 24 bytes per parameter plus
+    ! per-layer text-card overhead. This is a size estimate only.
+    if(status_ .eq. ATHENA_MODEL_OK)then
+       num_params = this%get_num_params()
+       num_layers = 0
+       if(allocated(this%model)) num_layers = size(this%model, dim=1)
+       estimated_bytes = 24_int64 * int(num_params, int64) + &
+            256_int64 * int(num_layers, int64) + 256_int64
+       if(verbose_ .gt. 0)then
+          write(*,'("Expected model file size: ",I0, &
+               &" bytes (estimate)")') estimated_bytes
+       end if
+    end if
 
-    write(unit,'("NETWORK_SETTINGS")')
-    write(unit,'(3X,"ATHENA_VERSION = ",A)') trim(adjustl(athena__version__))
-    if(allocated(this%name)) write(unit,'(3X,"NAME = ",A)') trim(adjustl(this%name))
-    write(unit,'(3X,"EPOCH = ",I0)') this%epoch
-    write(unit,'(3X,"BATCH_SIZE = ",I0)') this%batch_size
-    write(unit,'(3X,"ACCURACY = ",F0.9)') this%accuracy_val
-    write(unit,'(3X,"LOSS = ",F0.9)') this%loss_val
-    if(allocated(this%accuracy_method))then
-       write(unit,'(3X,"ACCURACY_METHOD = ",A)') trim(adjustl(this%accuracy_method))
+    if(status_ .eq. ATHENA_MODEL_OK)then
+       open(newunit=unit,file=file,status='replace',iostat=stat)
+       if(stat.ne.0)then
+          status_ = ATHENA_MODEL_IO_ERROR
+          errmsg_ = 'network print: could not create file '''// &
+               trim(file)//''''
+       end if
     end if
-    if(allocated(this%loss_method))then
-       write(unit,'(3X,"LOSS_METHOD = ",A)') trim(adjustl(this%loss_method))
-    end if
-    if(allocated(this%optimiser))then
-       write(unit,'(3X,"OPTIMISER: ",A)') trim(adjustl(this%optimiser%name))
-       call this%optimiser%print_to_unit(unit=unit)
-       write(unit,'(3X,"END OPTIMISER")')
-    end if
-    write(unit,'("END NETWORK_SETTINGS")')
 
-    do l = 1, size(this%model, dim=1)
-       operator_in = -1
-       operator_out = -1
-       allocate(input_list(0), output_list(0))
-       do e = 1, this%auto_graph%num_edges
-          if(-this%auto_graph%edge(e)%index(2).eq.l)then
-             if(operator_in.gt.0.and.this%auto_graph%edge(e)%id.ne.operator_in)then
-                write(0,*) "WARNING: multiple operators for layer ", l
-                write(0,*) "  using operator ", this%auto_graph%edge(e)%id
+    if(status_ .eq. ATHENA_MODEL_OK)then
+       write(unit,'("NETWORK_SETTINGS")')
+       write(unit,'(3X,"ATHENA_VERSION = ",A)') trim(adjustl(athena__version__))
+       if(allocated(this%name)) write(unit,'(3X,"NAME = ",A)') trim(adjustl(this%name))
+       write(unit,'(3X,"EPOCH = ",I0)') this%epoch
+       write(unit,'(3X,"BATCH_SIZE = ",I0)') this%batch_size
+       write(unit,'(3X,"ACCURACY = ",F0.9)') this%accuracy_val
+       write(unit,'(3X,"LOSS = ",F0.9)') this%loss_val
+       if(allocated(this%accuracy_method))then
+          write(unit,'(3X,"ACCURACY_METHOD = ",A)') trim(adjustl(this%accuracy_method))
+       end if
+       if(allocated(this%loss_method))then
+          write(unit,'(3X,"LOSS_METHOD = ",A)') trim(adjustl(this%loss_method))
+       end if
+       if(allocated(this%optimiser))then
+          write(unit,'(3X,"OPTIMISER: ",A)') trim(adjustl(this%optimiser%name))
+          call this%optimiser%print_to_unit(unit=unit)
+          write(unit,'(3X,"END OPTIMISER")')
+       end if
+       write(unit,'("END NETWORK_SETTINGS")')
+
+       do l = 1, size(this%model, dim=1)
+          operator_in = -1
+          operator_out = -1
+          allocate(input_list(0), output_list(0))
+          do e = 1, this%auto_graph%num_edges
+             if(-this%auto_graph%edge(e)%index(2).eq.l)then
+                if(operator_in.gt.0.and.this%auto_graph%edge(e)%id.ne.operator_in)then
+                   write(0,*) "WARNING: multiple operators for layer ", l
+                   write(0,*) "  using operator ", this%auto_graph%edge(e)%id
+                end if
+                operator_in = this%auto_graph%edge(e)%id
+                input_list = [ input_list, &
+                     this%auto_graph%vertex(this%auto_graph%edge(e)%index(1))%id ]
              end if
-             operator_in = this%auto_graph%edge(e)%id
-             input_list = [ input_list, &
-                  this%auto_graph%vertex(this%auto_graph%edge(e)%index(1))%id ]
-          end if
-          if(this%auto_graph%edge(e)%index(1).eq.l)then
-             if(operator_out.gt.0.and.this%auto_graph%edge(e)%id.ne.operator_out)then
-                write(0,*) "WARNING: multiple operators for layer ", l
-                write(0,*) "  using operator ", this%auto_graph%edge(e)%id
+             if(this%auto_graph%edge(e)%index(1).eq.l)then
+                if(operator_out.gt.0.and.this%auto_graph%edge(e)%id.ne.operator_out)then
+                   write(0,*) "WARNING: multiple operators for layer ", l
+                   write(0,*) "  using operator ", this%auto_graph%edge(e)%id
+                end if
+                operator_out = this%auto_graph%edge(e)%id
+                output_list = [ output_list, &
+                     this%auto_graph%vertex( &
+                          abs(this%auto_graph%edge(e)%index(2)) &
+                     )%id ]
              end if
-             operator_out = this%auto_graph%edge(e)%id
-             output_list = [ output_list, &
-                  this%auto_graph%vertex( &
-                       abs(this%auto_graph%edge(e)%index(2)) &
-                  )%id ]
-          end if
+          end do
+
+          op_in_str = operator_string(operator_in)
+          op_out_str = operator_string(operator_out)
+          in_str = format_id_list(input_list)
+          out_str = format_id_list(output_list)
+          write(unit,'(A,1X,A,1X,A,1X,A,1X,A)') &
+               to_upper(trim(this%model(l)%layer%name)), &
+               trim(op_in_str), trim(in_str), trim(op_out_str), trim(out_str)
+
+          call this%model(l)%layer%print(unit=unit, print_header_footer=.false.)
+
+          write(unit,'("END ",A)') to_upper(trim(this%model(l)%layer%name))
+          deallocate(input_list, output_list)
        end do
+       close(unit,iostat=stat)
+       if(stat.ne.0)then
+          status_ = ATHENA_MODEL_IO_ERROR
+          errmsg_ = 'network print: failed writing file '''// &
+               trim(file)//''''
+       end if
+    end if
 
-       op_in_str = operator_string(operator_in)
-       op_out_str = operator_string(operator_out)
-       in_str = format_id_list(input_list)
-       out_str = format_id_list(output_list)
-       write(unit,'(A,1X,A,1X,A,1X,A,1X,A)') &
-            to_upper(trim(this%model(l)%layer%name)), &
-            trim(op_in_str), trim(in_str), trim(op_out_str), trim(out_str)
+    if(status_ .ne. ATHENA_MODEL_OK)then
+       if(present(status))then
+          status = status_
+          if(present(errmsg)) errmsg = trim(errmsg_)
+       else
+          call stop_program(trim(errmsg_))
+       end if
+       return
+    end if
 
-       call this%model(l)%layer%print(unit=unit, print_header_footer=.false.)
-
-       write(unit,'("END ",A)') to_upper(trim(this%model(l)%layer%name))
-       deallocate(input_list, output_list)
-    end do
-    close(unit)
+    if(present(status)) status = status_
+    if(present(errmsg)) errmsg = ''
 
   end subroutine print
 !-------------------------------------------------------------------------------
@@ -258,7 +326,7 @@ contains
     !!! List of input and output layers
     character(256) :: buffer, err_msg, input_str, output_str
     !! Buffer for reading lines from file
-    character(20) :: name
+    character(64) :: name
     !! Name of the layer
     character(2) :: operator_in, operator_out
     !! Operator for the layer
@@ -613,10 +681,13 @@ contains
 
 !###############################################################################
   module subroutine build_from_onnx( &
-       this, nodes, initialisers, inputs, value_info, verbose &
+       this, nodes, initialisers, inputs, value_info, verbose, &
+       status, errmsg &
   )
     !! Build network from ONNX nodes and initialisers
     use coreutils, only: to_lower
+    use athena__misc_types, only: ATHENA_ONNX_OK, ATHENA_ONNX_UNSUPPORTED
+    use athena__onnx_utils, only: row_to_col_major_2d
     implicit none
 
     ! Arguments
@@ -632,14 +703,18 @@ contains
     !! Array of ONNX value infos
     integer, optional, intent(in) :: verbose
     !! Verbosity level
+    integer, optional, intent(out) :: status
+    !! Import status (ATHENA_ONNX_* constant)
+    character(*), optional, intent(out) :: errmsg
+    !! Import error message
 
     ! Local variables
     integer :: i, j, k, j_out, layer_index
     !! Loop indices
     integer :: verbose_ = 0
     !! Verbosity level
-    character(20) :: op_type
-    !! Lowercase op_type
+    character(64) :: op_type
+    !! op_type
     character(64) :: tmp_name
     !! Temporary name for matching
     character(256) :: err_msg
@@ -652,14 +727,41 @@ contains
     !! List of initialisers for a specific node
     type(onnx_tensor_type), dimension(:), allocatable :: value_info_list
     !! List of value info tensors
+    real(real32), dimension(:), allocatable :: data_tmp
+    !! Temporary transposed initialiser data
 
     verbose_ = 0
     if(present(verbose)) verbose_ = verbose
+
+    if(present(status)) status = ATHENA_ONNX_OK
+    if(present(errmsg)) errmsg = ''
 
 
     if(.not.allocated(list_of_onnx_layer_creators))then
        call allocate_list_of_onnx_layer_creators()
     end if
+
+    ! Pre-scan all op types so an unsupported node cannot leave a partial
+    ! network behind.
+    do i = 1, size(nodes)
+       op_type = trim(adjustl(nodes(i)%op_type))
+       layer_index = &
+            findloc( &
+                 [ list_of_onnx_layer_creators(:)%op_type ], &
+                 op_type, &
+                 dim = 1 &
+            )
+       if(layer_index.eq.0)then
+          write(err_msg,'("unrecognised op_type ''",A,"''")') trim(op_type)
+          if(present(status))then
+             status = ATHENA_ONNX_UNSUPPORTED
+             if(present(errmsg)) errmsg = trim(err_msg)
+          else
+             call stop_program(err_msg)
+          end if
+          return
+       end if
+    end do
 
     do i = 1, size(inputs)
        input_shape = inputs(i)%dims(2:size(inputs(i)%dims))
@@ -682,8 +784,13 @@ contains
                  dim = 1 &
             )
        if(layer_index.eq.0)then
-          write(err_msg,'("unrecognised op_type ''",A)') trim(adjustl(nodes(i)%op_type))
-          call stop_program(err_msg)
+          write(err_msg,'("unrecognised op_type ''",A,"''")') trim(op_type)
+          if(present(status))then
+             status = ATHENA_ONNX_UNSUPPORTED
+             if(present(errmsg)) errmsg = trim(err_msg)
+          else
+             call stop_program(err_msg)
+          end if
           return
        end if
 
@@ -720,6 +827,18 @@ contains
              end if
           end do
        end do
+       do k = 1, size(init_list)
+          if(.not.allocated(init_list(k)%dims)) cycle
+          if(size(init_list(k)%dims) .ne. 2) cycle
+          if(.not.allocated(init_list(k)%data)) cycle
+          allocate(data_tmp(size(init_list(k)%data)))
+          call row_to_col_major_2d( &
+               init_list(k)%data, data_tmp, &
+               init_list(k)%dims(1), init_list(k)%dims(2))
+          init_list(k)%data = data_tmp
+          deallocate(data_tmp)
+       end do
+
        if(size(init_list)+size(input_list).ne.size(nodes(i)%inputs))then
           if(verbose_.gt.0)then
              write(0,*) "WARNING: not all inputs found for node ", &

@@ -106,7 +106,6 @@ program test_reshape_layer
   call input(1,1)%allocate(array_shape=[2, 2, 3, 1], source=0._real32)
   input(1,1)%val(:,1) = [(real(index, real32), index=1, 12)]
   reshape_expected = reshape(input(1,1)%val(:,1), shape(reshape_expected))
-  allocate(reshape_layer%output(1,1))
   call reshape_layer%forward(input)
   allocate(reshape_output, source=reshape( &
        reshape_layer%output(1,1)%val(:,1), [3, 4]))

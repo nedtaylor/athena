@@ -59,6 +59,9 @@ submodule(athena__container_layer) athena__container_layer_submodule
        create_from_onnx_neural_operator_layer, &
        create_from_onnx_orthogonal_nop_layer, &
        create_from_onnx_orthogonal_attention_layer, &
+       create_from_onnx_recurrent_layer, &
+       create_from_onnx_dropblock2d_layer, &
+       create_from_onnx_dropblock3d_layer, &
        classify_dynamic_lno_onnx_expanded_nop, &
        build_dynamic_lno_onnx_expanded_nop, &
        classify_fixed_lno_onnx_expanded_nop, &
@@ -171,6 +174,51 @@ contains
 
   end subroutine allocate_list_of_layer_types
 
+  module subroutine register_layer_type(name, read_ptr, status)
+    !! Register a layer type at runtime
+    implicit none
+    character(*), intent(in) :: name
+    procedure(read_layer), pointer :: read_ptr
+    integer, optional, intent(out) :: status
+
+    ! Local variables
+    integer :: i
+    integer :: status_
+    logical :: duplicate
+
+    status_ = 0
+    if(len_trim(name).eq.0)then
+       status_ = -2
+    elseif(.not.associated(read_ptr))then
+       status_ = -1
+    end if
+    if(status_.ne.0)then
+       if(present(status)) status = status_
+       return
+    end if
+
+    if(.not.allocated(list_of_layer_types)) call allocate_list_of_layer_types()
+
+    duplicate = .false.
+    do i = 1, size(list_of_layer_types)
+       if(trim(list_of_layer_types(i)%name).eq.trim(name))then
+          duplicate = .true.
+          exit
+       end if
+    end do
+    if(duplicate)then
+       status_ = 1
+    else
+       list_of_layer_types = [ &
+            list_of_layer_types, &
+            read_layer_container(trim(name), read_ptr) &
+       ]
+    end if
+
+    if(present(status)) status = status_
+
+  end subroutine register_layer_type
+
   module subroutine allocate_list_of_onnx_layer_creators(addit_list)
     implicit none
     type(onnx_create_layer_container), dimension(:), intent(in), optional :: &
@@ -195,6 +243,8 @@ contains
          onnx_create_layer_container('Pad', create_from_onnx_pad_layer), &
          onnx_create_layer_container('Relu', create_from_onnx_actv_layer), &
          onnx_create_layer_container('Reshape', create_from_onnx_reshape_layer), &
+         onnx_create_layer_container('RNN', &
+              create_from_onnx_recurrent_layer), &
          onnx_create_layer_container('Selu', create_from_onnx_actv_layer), &
          onnx_create_layer_container('Sigmoid', create_from_onnx_actv_layer), &
          onnx_create_layer_container('Softmax', create_from_onnx_actv_layer), &
@@ -206,6 +256,52 @@ contains
     end if
 
   end subroutine allocate_list_of_onnx_layer_creators
+
+  module subroutine register_onnx_layer_creator(op_type, create_ptr, status)
+    !! Register an ONNX layer creator at runtime
+    implicit none
+    character(*), intent(in) :: op_type
+    procedure(create_from_onnx_layer), pointer :: create_ptr
+    integer, optional, intent(out) :: status
+
+    ! Local variables
+    integer :: i
+    integer :: status_
+    logical :: duplicate
+
+    status_ = 0
+    if(len_trim(op_type).eq.0)then
+       status_ = -2
+    elseif(.not.associated(create_ptr))then
+       status_ = -1
+    end if
+    if(status_.ne.0)then
+       if(present(status)) status = status_
+       return
+    end if
+
+    if(.not.allocated(list_of_onnx_layer_creators)) &
+         call allocate_list_of_onnx_layer_creators()
+
+    duplicate = .false.
+    do i = 1, size(list_of_onnx_layer_creators)
+       if(trim(list_of_onnx_layer_creators(i)%op_type).eq.trim(op_type))then
+          duplicate = .true.
+          exit
+       end if
+    end do
+    if(duplicate)then
+       status_ = 1
+    else
+       list_of_onnx_layer_creators = [ &
+            list_of_onnx_layer_creators, &
+            onnx_create_layer_container(trim(op_type), create_ptr) &
+       ]
+    end if
+
+    if(present(status)) status = status_
+
+  end subroutine register_onnx_layer_creator
 
   module subroutine allocate_list_of_onnx_meta_layer_creators(addit_list)
     implicit none
@@ -230,7 +326,11 @@ contains
               'orthogonal_nop', create_from_onnx_orthogonal_nop_layer), &
          onnx_meta_create_layer_container( &
               'orthogonal_attention', &
-              create_from_onnx_orthogonal_attention_layer) &
+              create_from_onnx_orthogonal_attention_layer), &
+         onnx_meta_create_layer_container( &
+              'dropblock2d', create_from_onnx_dropblock2d_layer), &
+         onnx_meta_create_layer_container( &
+              'dropblock3d', create_from_onnx_dropblock3d_layer) &
     ]
     if(present(addit_list))then
        list_of_onnx_meta_layer_creators = &
@@ -238,6 +338,55 @@ contains
     end if
 
   end subroutine allocate_list_of_onnx_meta_layer_creators
+
+  module subroutine register_onnx_meta_layer_creator( &
+       layer_subtype, create_ptr, status)
+    !! Register an ONNX metadata layer creator at runtime
+    implicit none
+    character(*), intent(in) :: layer_subtype
+    procedure(create_gnn_from_onnx_layer), pointer :: create_ptr
+    integer, optional, intent(out) :: status
+
+    ! Local variables
+    integer :: i
+    integer :: status_
+    logical :: duplicate
+
+    status_ = 0
+    if(len_trim(layer_subtype).eq.0)then
+       status_ = -2
+    elseif(.not.associated(create_ptr))then
+       status_ = -1
+    end if
+    if(status_.ne.0)then
+       if(present(status)) status = status_
+       return
+    end if
+
+    if(.not.allocated(list_of_onnx_meta_layer_creators)) &
+         call allocate_list_of_onnx_meta_layer_creators()
+
+    duplicate = .false.
+    do i = 1, size(list_of_onnx_meta_layer_creators)
+       if(trim(list_of_onnx_meta_layer_creators(i)%layer_subtype).eq. &
+            trim(layer_subtype))then
+          duplicate = .true.
+          exit
+       end if
+    end do
+    if(duplicate)then
+       status_ = 1
+    else
+       list_of_onnx_meta_layer_creators = [ &
+            list_of_onnx_meta_layer_creators, &
+            onnx_meta_create_layer_container( &
+                 trim(layer_subtype), create_ptr) &
+       ]
+    end if
+
+    if(present(status)) status = status_
+
+  end subroutine register_onnx_meta_layer_creator
 
   module subroutine allocate_list_of_onnx_expanded_nop_layer_creators( &
        addit_list)

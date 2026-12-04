@@ -7,7 +7,8 @@ module athena
 
   !! Libraries
   !!----------------------------------------------------------------------------
-  use athena__io_utils, only: print_version, print_build_info, athena__version__
+  use athena__io_utils, only: print_version, print_build_info, &
+       athena__version__
   use athena__misc_ml, only: shuffle, split, pad_data
   use athena__random, only: random_setup
   use coreutils, only: get_env_int
@@ -77,7 +78,12 @@ module athena
 
   ! Initialisation methods
   !-----------------------------------------------------------------------------
-  use athena__misc_types, only: base_init_type
+  use athena__misc_types, only: &
+       base_init_type, &
+       onnx_node_type, onnx_initialiser_type, onnx_tensor_type, &
+       ATHENA_ONNX_OK, ATHENA_ONNX_UNSUPPORTED, ATHENA_ONNX_INVALID, &
+       ATHENA_ONNX_IO_ERROR, &
+       ATHENA_MODEL_OK, ATHENA_MODEL_INVALID, ATHENA_MODEL_IO_ERROR
   use athena__initialiser_data, only: data_init_type
   use athena__initialiser_gaussian, only: gaussian_init_type
   use athena__initialiser_he, only: he_uniform_init_type, he_normal_init_type
@@ -218,11 +224,18 @@ module athena
   !-----------------------------------------------------------------------------
   use athena__container_layer, only: &
        container_layer_type, &
+       register_layer_type, &
        list_of_layer_types, &
        allocate_list_of_layer_types, &
+       register_onnx_layer_creator, &
        list_of_onnx_layer_creators, &
        allocate_list_of_onnx_layer_creators, &
-       read_layer_container, onnx_create_layer_container
+       register_onnx_meta_layer_creator, &
+       list_of_onnx_meta_layer_creators, &
+       allocate_list_of_onnx_meta_layer_creators, &
+       read_layer_container, &
+       onnx_create_layer_container, &
+       onnx_meta_create_layer_container
 
 
   ! wandb logging (optional)

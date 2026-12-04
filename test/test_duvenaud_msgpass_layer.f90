@@ -156,9 +156,9 @@ program test_duvenaud_msgpass_layer
        status='replace', action='write')
 
   ! Write layer to file
-  write(unit,'("DUVENAUD_MSGPASS")')
+  write(unit,'("DUVENAUD")')
   call msgpass_layer%print_to_unit(unit)
-  write(unit,'("END DUVENAUD_MSGPASS")')
+  write(unit,'("END DUVENAUD")')
   close(unit)
 
   ! Read layer from file

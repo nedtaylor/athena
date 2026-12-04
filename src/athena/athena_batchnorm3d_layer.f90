@@ -41,6 +41,8 @@ module athena__batchnorm3d_layer
      !! Set hyperparameters for 3D batch normalisation layer
      procedure, pass(this) :: read => read_batchnorm3d
      !! Read 3D batch normalisation layer from file
+     procedure, pass(this) :: build_from_onnx => build_from_onnx_batchnorm3d
+     !! Build 3D batch normalisation layer from ONNX node
 
      procedure, pass(this) :: forward => forward_batchnorm3d
      !! Forward propagation derived type handler
@@ -351,7 +353,7 @@ contains
     !! Input shape
     real(real32), allocatable, dimension(:) :: data_list
     !! Data list
-    integer, dimension(2) :: param_lines
+    integer, dimension(4) :: param_lines
     !! Lines where parameters are found
 
 
@@ -425,6 +427,10 @@ contains
        case("BETA")
           beta_initialiser_name  = 'zeros'
           param_lines(2) = iline
+       case("MOVING_MEAN")
+          param_lines(3) = iline
+       case("MOVING_VARIANCE")
+          param_lines(4) = iline
        case default
           ! Don't look for "e" due to scientific notation of numbers
           ! ... i.e. exponent (E+00)
@@ -468,7 +474,7 @@ contains
     ! Check if WEIGHTS card was found
     !---------------------------------------------------------------------------
     allocate(data_list(num_channels), source=0._real32)
-    do i = 2, 1, -1
+    do i = 4, 1, -1
        if(param_lines(i).eq.0) cycle
        call move(unit, param_lines(i) - iline, iostat=stat)
        iline = param_lines(i) + 1
@@ -498,6 +504,22 @@ contains
                data_list
           if(trim(adjustl(buffer)).ne."END BETA")then
              write(err_msg,'("END BETA not where expected: ",A)') &
+                  trim(adjustl(buffer))
+             call stop_program(err_msg)
+             return
+          end if
+       case(3) ! moving mean
+          this%mean = data_list
+          if(trim(adjustl(buffer)).ne."END MOVING_MEAN")then
+             write(err_msg,'("END MOVING_MEAN not where expected: ",A)') &
+                  trim(adjustl(buffer))
+             call stop_program(err_msg)
+             return
+          end if
+       case(4) ! moving variance
+          this%variance = data_list
+          if(trim(adjustl(buffer)).ne."END MOVING_VARIANCE")then
+             write(err_msg,'("END MOVING_VARIANCE not where expected: ",A)') &
                   trim(adjustl(buffer))
              call stop_program(err_msg)
              return
@@ -574,9 +596,8 @@ contains
     !! Epsilon and momentum values
     character(256) :: val
     !! Attribute value
-    class(base_init_type), allocatable :: gamma_initialiser, beta_initialiser
-    class(base_init_type), allocatable :: &
-         moving_mean_initialiser, moving_variance_initialiser
+    class(base_init_type), allocatable :: no_initialiser
+    !! Placeholder used to request default initialisers
 
     ! Set default values
     epsilon = 1.E-5_real32
@@ -591,9 +612,10 @@ contains
        case("momentum")
           read(val,*) momentum
        case default
-          ! Do nothing
-          write(0,*) "WARNING: Unrecognised attribute in ONNX BATCHNORM3D &
-               &layer: ", trim(adjustl(node%attributes(i)%name))
+          if(verbose .gt. 0)then
+             write(0,*) "WARNING: Unrecognised attribute in ONNX BATCHNORM3D &
+                  &layer: ", trim(adjustl(node%attributes(i)%name))
+          end if
        end select
     end do
 
@@ -604,12 +626,6 @@ contains
        return
     end if
 
-    ! ONNX BatchNormalisation order: gamma, beta, mean, variance
-    gamma_initialiser = data_init_type( data = initialisers(1)%data )
-    beta_initialiser = data_init_type( data = initialisers(2)%data )
-    moving_mean_initialiser = data_init_type( data = initialisers(3)%data )
-    moving_variance_initialiser = data_init_type( data = initialisers(4)%data )
-
     call this%set_hyperparams( &
          momentum = momentum, &
          epsilon = epsilon, &
@@ -617,12 +633,36 @@ contains
          gamma_init_std = 0.0_real32, &
          beta_init_mean = 0.0_real32, &
          beta_init_std = 0.0_real32, &
-         gamma_initialiser = gamma_initialiser, &
-         beta_initialiser = beta_initialiser, &
-         moving_mean_initialiser = moving_mean_initialiser, &
-         moving_variance_initialiser = moving_variance_initialiser, &
+         gamma_initialiser = no_initialiser, &
+         beta_initialiser = no_initialiser, &
+         moving_mean_initialiser = no_initialiser, &
+         moving_variance_initialiser = no_initialiser, &
          verbose = verbose &
     )
+
+    ! ONNX BatchNormalisation order: gamma, beta, mean, variance
+    call assign_data_initialiser(this%kernel_init, initialisers(1)%data)
+    call assign_data_initialiser(this%bias_init, initialisers(2)%data)
+    call assign_data_initialiser( &
+         this%moving_mean_init, initialisers(3)%data)
+    call assign_data_initialiser( &
+         this%moving_variance_init, initialisers(4)%data)
+
+  contains
+
+    subroutine assign_data_initialiser(dest, data)
+      class(base_init_type), allocatable, intent(inout) :: dest
+      real(real32), dimension(:), intent(in) :: data
+
+      if(allocated(dest)) deallocate(dest)
+      allocate(data_init_type :: dest)
+      select type(init => dest)
+      type is(data_init_type)
+         init%name = "data"
+         allocate(init%data(size(data)))
+         init%data = data
+      end select
+    end subroutine assign_data_initialiser
 
   end subroutine build_from_onnx_batchnorm3d
 !###############################################################################

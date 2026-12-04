@@ -28,7 +28,8 @@ module athena__dropblock2d_layer
   use athena__base_layer, only: drop_layer_type, base_layer_type
   use diffstruc, only: array_type, operator(*)
   use athena__misc_types, only: &
-       onnx_node_type, onnx_initialiser_type, onnx_tensor_type
+       onnx_attribute_type, onnx_node_type, onnx_initialiser_type, &
+       onnx_tensor_type
   use athena__diffstruc_extd, only: merge_over_channels
   implicit none
 
@@ -61,6 +62,10 @@ module athena__dropblock2d_layer
      !! Read 2D dropblock layer from file
      procedure, pass(this) :: build_from_onnx => build_from_onnx_dropblock2d
      !! Build 2D dropblock layer from ONNX node and initialiser
+     procedure, pass(this) :: get_attributes => get_attributes_dropblock2d
+     !! Get attributes for ONNX metadata export
+     procedure, pass(this) :: export_onnx_layer => export_onnx_dropblock2d
+     !! Emit an Identity node for ONNX export
 
      procedure, pass(this) :: forward => forward_dropblock2d
      !! Forward propagation derived type handler
@@ -155,6 +160,7 @@ contains
     this%type = "drop"
     this%input_rank = 3
     this%output_rank = 3
+    this%onnx_exportable = .true.
 
     this%rate = rate
     this%block_size = block_size
@@ -197,7 +203,7 @@ contains
     if(size(input_shape) .ne. 3)then
        write(err_msg,'("Invalid input_shape in ",A,&
             &" expected 3 values (width, height, channels), got ",I0)') &
-            trim(this%name), size(input_shape)
+       trim(this%name), size(input_shape)
        call stop_program(err_msg)
        return
     end if
@@ -220,7 +226,7 @@ contains
          this%block_size .gt. minval(this%input_shape(1:2)))then
        write(err_msg,'("Invalid block_size in ",A,&
             &" expected 1 <= block_size <= ",I0," got ",I0)') &
-            trim(this%name), minval(this%input_shape(1:2)), this%block_size
+       trim(this%name), minval(this%input_shape(1:2)), this%block_size
        call stop_program(err_msg)
        return
     end if
@@ -552,19 +558,21 @@ contains
     block_size = 7
 
     ! Parse ONNX attributes
-    do i = 1, size(node%attributes)
-       val = node%attributes(i)%val
-       select case(trim(adjustl(node%attributes(i)%name)))
-       case("drop_prob")
-          read(val,*) rate
-       case("block_size")
-          read(val,*) block_size
-       case default
-          ! Do nothing
-          write(0,*) "WARNING: Unrecognised attribute in ONNX &
-               &DROPBLOCK2D layer: ", trim(adjustl(node%attributes(i)%name))
-       end select
-    end do
+    if(allocated(node%attributes))then
+       do i = 1, size(node%attributes)
+          val = node%attributes(i)%val
+          select case(trim(adjustl(node%attributes(i)%name)))
+          case("drop_prob")
+             read(val,*) rate
+          case("block_size")
+             read(val,*) block_size
+          case default
+             ! Do nothing
+             write(0,*) "WARNING: Unrecognised attribute in ONNX &
+                  &DROPBLOCK2D layer: ", trim(adjustl(node%attributes(i)%name))
+          end select
+       end do
+    end if
 
     ! Check size of initialisers is zero
     if(size(initialisers).ne.0)then
@@ -584,6 +592,77 @@ contains
 !##############################################################################!
 ! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
 !##############################################################################!
+
+
+!###############################################################################
+  module function get_attributes_dropblock2d(this) result(attributes)
+    !! Get ONNX metadata attributes for the 2D dropblock layer
+    implicit none
+
+    class(dropblock2d_layer_type), intent(in) :: this
+    type(onnx_attribute_type), allocatable, dimension(:) :: attributes
+
+    character(256) :: buffer, fmt
+
+    allocate(attributes(3))
+
+    attributes(1)%name = "rate"
+    write(buffer,'(F0.9)') this%rate
+    attributes(1)%val = trim(adjustl(buffer))
+    attributes(1)%type = "float"
+
+    attributes(2)%name = "block_size"
+    write(buffer,'(I0)') this%block_size
+    attributes(2)%val = trim(adjustl(buffer))
+    attributes(2)%type = "int"
+
+    attributes(3)%name = "input_shape"
+    write(fmt,'("(",I0,"(1X,I0))")') size(this%input_shape)
+    write(buffer,fmt) this%input_shape
+    attributes(3)%val = trim(adjustl(buffer))
+    attributes(3)%type = "ints"
+
+  end function get_attributes_dropblock2d
+!###############################################################################
+
+
+!###############################################################################
+  subroutine export_onnx_dropblock2d( &
+       this, prefix, input_names, &
+       nodes, num_nodes, max_nodes, &
+       inits, num_inits, max_inits, &
+       status, errmsg, format, is_last_layer)
+    !! Emit an Identity node for the 2D dropblock layer
+    use athena__onnx_utils, only: emit_node
+    use athena__misc_types, only: ATHENA_ONNX_OK, ATHENA_ONNX_INVALID
+    implicit none
+
+    class(dropblock2d_layer_type), intent(in) :: this
+    character(*), intent(in) :: prefix
+    character(*), dimension(:), intent(in) :: input_names
+    type(onnx_node_type), intent(inout), dimension(:) :: nodes
+    integer, intent(inout) :: num_nodes
+    integer, intent(in) :: max_nodes
+    type(onnx_initialiser_type), intent(inout), dimension(:) :: inits
+    integer, intent(inout) :: num_inits
+    integer, intent(in) :: max_inits
+    integer, optional, intent(out) :: status
+    character(*), optional, intent(out) :: errmsg
+    integer, optional, intent(in) :: format
+    logical, optional, intent(in) :: is_last_layer
+
+    if(present(status)) status = ATHENA_ONNX_OK
+    if(present(errmsg)) errmsg = ''
+    if(size(input_names).lt.1)then
+       if(present(status)) status = ATHENA_ONNX_INVALID
+       if(present(errmsg)) errmsg = 'dropblock2d ONNX export has no input'
+       return
+    end if
+    call emit_node('Identity', trim(prefix), trim(prefix)//'_output', '', &
+         nodes, num_nodes, in1=trim(input_names(1)))
+
+  end subroutine export_onnx_dropblock2d
+!###############################################################################
 
 
 !###############################################################################
