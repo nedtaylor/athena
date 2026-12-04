@@ -198,7 +198,7 @@ module athena__loss
 contains
 
 !###############################################################################
-  module subroutine release_loss(loss)
+  subroutine release_loss(loss)
     !! Release a loss graph and its root record, recycling the root slot.
     implicit none
     type(array_type), pointer, intent(inout) :: loss
