@@ -397,7 +397,18 @@ contains
        buffer = get_default_initialiser(this%activation%name)
        this%kernel_init = initialiser_setup(buffer)
     else
-       allocate(this%kernel_init, source=kernel_initialiser)
+       select type(init_in => kernel_initialiser)
+       class is(data_init_type)
+          allocate(data_init_type :: this%kernel_init)
+          select type(init_out => this%kernel_init)
+          type is(data_init_type)
+             init_out%name = init_in%name
+             allocate(init_out%data(size(init_in%data)))
+             init_out%data = init_in%data
+          end select
+       class default
+          allocate(this%kernel_init, source=kernel_initialiser)
+       end select
     end if
     if(allocated(this%bias_init)) deallocate(this%bias_init)
     if(.not.allocated(bias_initialiser))then
@@ -407,7 +418,18 @@ contains
        )
        this%bias_init = initialiser_setup(buffer)
     else
-       allocate(this%bias_init, source=bias_initialiser)
+       select type(init_in => bias_initialiser)
+       class is(data_init_type)
+          allocate(data_init_type :: this%bias_init)
+          select type(init_out => this%bias_init)
+          type is(data_init_type)
+             init_out%name = init_in%name
+             allocate(init_out%data(size(init_in%data)))
+             init_out%data = init_in%data
+          end select
+       class default
+          allocate(this%bias_init, source=bias_initialiser)
+       end select
     end if
     if(present(verbose))then
        if(abs(verbose).gt.0)then
@@ -694,7 +716,8 @@ contains
     !! Attribute value
     class(base_actv_type), allocatable :: activation
     !! Activation function
-    class(base_init_type), allocatable :: kernel_initialiser, bias_initialiser
+    class(base_init_type), allocatable :: no_initialiser
+    !! Placeholder used to request default initialisers
 
     do i = 1, size(node%attributes)
        val = node%attributes(i)%val
@@ -768,11 +791,6 @@ contains
        return
     end if
 
-    kernel_initialiser = data_init_type( data = initialisers(weight_idx)%data )
-    if(use_bias)then
-       bias_initialiser = data_init_type( data = initialisers(bias_idx)%data )
-    end if
-
     activation = activation_setup("none")
     call this%set_hyperparams( &
          num_filters = num_filters, &
@@ -782,9 +800,31 @@ contains
          use_bias = .true., &
          activation = activation, &
          verbose = verbose, &
-         kernel_initialiser = kernel_initialiser, &
-         bias_initialiser = bias_initialiser &
+         kernel_initialiser = no_initialiser, &
+         bias_initialiser = no_initialiser &
     )
+    call assign_data_initialiser( &
+         this%kernel_init, initialisers(weight_idx)%data)
+    if(use_bias)then
+       call assign_data_initialiser( &
+            this%bias_init, initialisers(bias_idx)%data)
+    end if
+
+  contains
+
+    subroutine assign_data_initialiser(dest, data)
+      class(base_init_type), allocatable, intent(inout) :: dest
+      real(real32), dimension(:), intent(in) :: data
+
+      if(allocated(dest)) deallocate(dest)
+      allocate(data_init_type :: dest)
+      select type(init => dest)
+      type is(data_init_type)
+         init%name = "data"
+         allocate(init%data(size(data)))
+         init%data = data
+      end select
+    end subroutine assign_data_initialiser
 
   end subroutine build_from_onnx_conv2d
 !###############################################################################

@@ -91,7 +91,22 @@ contains
     integer, intent(in) :: unit
     !! File unit
 
-    return
+    ! Local variables
+    character(256) :: layer_name
+    !! Layer label used in the error message
+    character(512) :: err_msg
+    !! Error message
+
+    if(allocated(this%name))then
+       layer_name = trim(this%name)
+    else
+       layer_name = trim(this%type)
+    end if
+    write(err_msg,'("text serialisation is not implemented for layer ''",A,&
+         &"''; implement print_to_unit or set serialisable = .false.")') &
+    trim(layer_name)
+    call stop_program(trim(err_msg))
+
   end subroutine print_to_unit_base
 !###############################################################################
 
@@ -200,6 +215,24 @@ contains
        write(unit,'(5(E16.8E2))') this%params(1)%val(this%num_channels+m,1)
     end do
     write(unit,'("END BETA")')
+    write(unit,'("MOVING_MEAN")')
+    do m = 1, this%num_channels
+       if(allocated(this%mean))then
+          write(unit,'(5(E16.8E2))') this%mean(m)
+       else
+          write(unit,'(5(E16.8E2))') 0._real32
+       end if
+    end do
+    write(unit,'("END MOVING_MEAN")')
+    write(unit,'("MOVING_VARIANCE")')
+    do m = 1, this%num_channels
+       if(allocated(this%variance))then
+          write(unit,'(5(E16.8E2))') this%variance(m)
+       else
+          write(unit,'(5(E16.8E2))') 1._real32
+       end if
+    end do
+    write(unit,'("END MOVING_VARIANCE")')
 
   end subroutine print_to_unit_batch
 !###############################################################################

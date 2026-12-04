@@ -200,6 +200,9 @@ contains
        write(*,'("    Output shape: ",*(I0," x "))') this%output_shape
     end if
 
+    if(allocated(this%output)) deallocate(this%output)
+    allocate(this%output(1,1))
+
   end subroutine init_reshape
 !###############################################################################
 

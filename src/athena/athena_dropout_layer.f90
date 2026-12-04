@@ -432,17 +432,19 @@ contains
     num_masks = 1
 
     ! Parse ONNX attributes
-    do i = 1, size(node%attributes)
-       val = node%attributes(i)%val
-       select case(trim(adjustl(node%attributes(i)%name)))
-       case("ratio")
-          read(val,*) rate
-       case default
-          ! Do nothing
-          write(0,*) "WARNING: Unrecognised attribute in ONNX DROPOUT layer: ", &
-               trim(adjustl(node%attributes(i)%name))
-       end select
-    end do
+    if(allocated(node%attributes))then
+       do i = 1, size(node%attributes)
+          val = node%attributes(i)%val
+          select case(trim(adjustl(node%attributes(i)%name)))
+          case("ratio")
+             read(val,*) rate
+          case default
+             ! Do nothing
+             write(0,*) "WARNING: Unrecognised attribute in ONNX DROPOUT layer: ", &
+                  trim(adjustl(node%attributes(i)%name))
+          end select
+       end do
+    end if
 
     ! Check size of initialisers is zero
     if(size(initialisers).ne.0)then

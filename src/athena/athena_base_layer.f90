@@ -49,6 +49,8 @@ module athena__base_layer
      !! Inference mode
      logical :: serialisable = .true.
      !! Whether the layer is serialisable (i.e. can be saved to a file)
+     logical :: onnx_exportable = .false.
+     !! Whether a custom layer can be exported to ONNX
      logical :: use_graph_input = .false.
      !! Use graph input
      logical :: use_graph_output = .false.
@@ -106,6 +108,11 @@ module athena__base_layer
      !! Set the graph structure of the input data !! this is adjacency and edge weighting
      procedure, pass(this) :: emit_onnx_nodes => emit_onnx_nodes_base
      !! Emit ONNX JSON nodes for this layer (format-aware and polymorphic)
+     procedure, pass(this) :: supports_onnx_export => &
+          supports_onnx_export_base
+     !! Return whether this layer can participate in ONNX export
+     procedure, pass(this) :: export_onnx_layer => export_onnx_layer_base
+     !! Emit ONNX nodes for a custom layer
      procedure, pass(this) :: emit_onnx_graph_inputs => &
           emit_onnx_graph_inputs_base
      !! Emit graph input tensor declarations for this layer
@@ -309,6 +316,49 @@ module athena__base_layer
        !! 1 = ONNX athena abstract format (default)
        !! 2 = ONNX expanded format
      end subroutine emit_onnx_nodes_base
+
+     pure module function supports_onnx_export_base(this) result(supported)
+       !! Return whether this layer can participate in ONNX export
+       class(base_layer_type), intent(in) :: this
+       !! Instance of the layer
+       logical :: supported
+       !! Whether the layer is exportable
+     end function supports_onnx_export_base
+
+     module subroutine export_onnx_layer_base( &
+          this, prefix, input_names, &
+          nodes, num_nodes, max_nodes, &
+          inits, num_inits, max_inits, &
+          status, errmsg, format, is_last_layer &
+     )
+       !! Emit ONNX nodes for a custom layer
+       class(base_layer_type), intent(in) :: this
+       !! Instance of the layer
+       character(*), intent(in) :: prefix
+       !! Node name prefix (e.g. "node_2")
+       character(*), dimension(:), intent(in) :: input_names
+       !! Fully-qualified upstream tensor names
+       type(onnx_node_type), intent(inout), dimension(:) :: nodes
+       !! Accumulator for ONNX nodes
+       integer, intent(inout) :: num_nodes
+       !! Current number of nodes
+       integer, intent(in) :: max_nodes
+       !! Maximum capacity
+       type(onnx_initialiser_type), intent(inout), dimension(:) :: inits
+       !! Accumulator for ONNX initialisers
+       integer, intent(inout) :: num_inits
+       !! Current number of initialisers
+       integer, intent(in) :: max_inits
+       !! Maximum capacity
+       integer, optional, intent(out) :: status
+       !! Export status (ATHENA_ONNX_* constant)
+       character(*), optional, intent(out) :: errmsg
+       !! Export error message
+       integer, optional, intent(in) :: format
+       !! Export format selector
+       logical, optional, intent(in) :: is_last_layer
+       !! Whether this is the last non-input layer
+     end subroutine export_onnx_layer_base
 
      module subroutine emit_onnx_graph_inputs_base( &
           this, prefix, &

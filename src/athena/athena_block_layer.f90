@@ -881,7 +881,7 @@ contains
     !! Loop variables and temporary integers
     character(256) :: buffer, tag, err_msg
     !! Buffer, tag, and error message
-    character(20) :: name
+    character(64) :: name
     !! Name of the layer
     type(container_layer_type), allocatable, dimension(:) :: layers
     !! Temporary array of layers

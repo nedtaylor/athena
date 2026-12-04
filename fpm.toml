@@ -157,3 +157,13 @@ main = "main.f90"
 name = "inverse_design"
 source-dir = "example/inverse_design/src"
 main = "main.f90"
+
+[[example]]
+name = "custom_layer_io"
+source-dir = "example/custom_layer_io/src"
+main = "main.f90"
+
+[[example]]
+name = "two_input_io"
+source-dir = "example/two_input_io/src"
+main = "main.f90"

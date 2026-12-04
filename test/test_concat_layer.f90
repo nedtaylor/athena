@@ -75,9 +75,9 @@ program test_concat_layer
   call layer%init(input_shape=[4])
 
   open(newunit=unit, file='test_concat_layer.tmp', status='replace', action='write')
-  write(unit,'(A)') 'CONCATENATE'
+  write(unit,'(A)') 'CONCAT'
   call layer%print_to_unit(unit)
-  write(unit,'(A)') 'END CONCATENATE'
+  write(unit,'(A)') 'END CONCAT'
   close(unit)
 
   open(newunit=unit, file='test_concat_layer.tmp', status='old', action='read')

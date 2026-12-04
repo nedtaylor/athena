@@ -336,12 +336,18 @@ module athena__network
 
   interface
      !! Interface for printing the network to file
-     module subroutine print(this, file)
+     module subroutine print(this, file, verbose, status, errmsg)
        !! Print the network to file
        class(network_type), intent(in) :: this
        !! Instance of the network
        character(*), intent(in) :: file
        !! File name
+       integer, optional, intent(in) :: verbose
+       !! Verbosity level
+       integer, optional, intent(out) :: status
+       !! Write status (ATHENA_MODEL_* constant)
+       character(*), optional, intent(out) :: errmsg
+       !! Write error message
      end subroutine print
 
      !! Interface for printing a summary of the network
@@ -380,7 +386,8 @@ module athena__network
 
      !! Interface for building network from ONNX nodes and initialisers
      module subroutine build_from_onnx( &
-          this, nodes, initialisers, inputs, value_info, verbose &
+          this, nodes, initialisers, inputs, value_info, verbose, &
+          status, errmsg &
      )
        !! Build network from ONNX nodes and initialisers
        class(network_type), intent(inout) :: this
@@ -395,6 +402,10 @@ module athena__network
        !! Array of ONNX value info tensors
        integer, optional, intent(in) :: verbose
        !! Verbosity level
+       integer, optional, intent(out) :: status
+       !! Import status (ATHENA_ONNX_* constant)
+       character(*), optional, intent(out) :: errmsg
+       !! Import error message
      end subroutine build_from_onnx
 
      !! Interface for adding a base layer to the network
@@ -1008,6 +1019,24 @@ module athena__network
   end interface
 
   interface get_sample
+#ifdef __flang__
+     module function get_sample_flang( &
+          input, start_index, end_index, batch_size &
+     ) result(sample)
+       !! Get a sample from a rank
+       implicit none
+       ! Arguments
+       integer, intent(in) :: start_index, end_index
+       !! Start and end indices
+       integer, intent(in) :: batch_size
+       !! Batch size
+       real(real32), dimension(..), intent(in) :: input
+       !! Input array
+       ! Local variables
+       real(real32), allocatable :: sample(:,:)
+       !! Sample array
+     end function get_sample_flang
+#else
      module function get_sample_ptr( &
           input, start_index, end_index, batch_size &
      ) result(sample_ptr)
@@ -1018,12 +1047,13 @@ module athena__network
        !! Start and end indices
        integer, intent(in) :: batch_size
        !! Batch size
-       real(real32), dimension(..), contiguous, intent(in), target :: input
+       real(real32), dimension(..), intent(in), target :: input
        !! Input array
        ! Local variables
        real(real32), pointer :: sample_ptr(:,:)
        !! Pointer to sample
      end function get_sample_ptr
+#endif
      module function get_sample_array( &
           input, start_index, end_index, batch_size, as_graph&
      ) result(sample)

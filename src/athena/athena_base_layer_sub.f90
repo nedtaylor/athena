@@ -117,32 +117,20 @@ contains
     !! Attributes of the layer
 
     ! Local variables
-    character(256) :: buffer, fmt
+    character(256) :: buffer
     !! Buffer for formatting
 
     ! Allocate attributes array
-    allocate(attributes(4))
+    allocate(attributes(2))
     attributes(1)%name = "epsilon"
-    write(buffer,'("(",F0.6,")")') this%epsilon
+    write(buffer,'(F12.9)') this%epsilon
     attributes(1)%val = trim(adjustl(buffer))
     attributes(1)%type = "float"
 
     attributes(2)%name = "momentum"
-    write(buffer,'("(",F0.6,")")') this%momentum
+    write(buffer,'(F12.9)') this%momentum
     attributes(2)%val = trim(adjustl(buffer))
     attributes(2)%type = "float"
-
-    attributes(3)%name = "scale"
-    write(fmt,'("(",I0,"(1X,F0.6))")') this%num_channels
-    write(buffer,fmt) this%params(1)%val(1:this%num_channels,1)
-    attributes(3)%val = trim(adjustl(buffer))
-    attributes(3)%type = "float"
-
-    attributes(4)%name = "B"
-    write(fmt,'("(",I0,"(1X,F0.6))")') this%num_channels
-    write(buffer,fmt) this%params(1)%val(this%num_channels+1:2*this%num_channels,1)
-    attributes(4)%val = trim(adjustl(buffer))
-    attributes(4)%type = "float"
 
   end function get_attributes_batch
 !###############################################################################
@@ -210,6 +198,91 @@ contains
 
     ! Default: do nothing. Standard layers are handled directly by write_onnx.
   end subroutine emit_onnx_nodes_base
+!###############################################################################
+
+
+!###############################################################################
+  pure module function supports_onnx_export_base(this) result(supported)
+    !! Return whether this layer can participate in ONNX export
+    implicit none
+
+    ! Arguments
+    class(base_layer_type), intent(in) :: this
+    !! Instance of the layer
+    logical :: supported
+    !! Whether the layer is exportable
+
+    if(this%onnx_exportable)then
+       supported = .true.
+       return
+    end if
+
+    select case(trim(this%type))
+    case('full', 'conv', 'pool', 'actv', 'flat', 'batc', 'drop', 'nop', &
+         'msgp')
+       supported = .true.
+    case default
+       supported = .false.
+    end select
+
+  end function supports_onnx_export_base
+!###############################################################################
+
+
+!###############################################################################
+  module subroutine export_onnx_layer_base( &
+       this, prefix, input_names, &
+       nodes, num_nodes, max_nodes, &
+       inits, num_inits, max_inits, &
+       status, errmsg, format, is_last_layer &
+  )
+    !! Default implementation: custom layers must override to export
+    use athena__misc_types, only: ATHENA_ONNX_UNSUPPORTED
+    implicit none
+
+    ! Arguments
+    class(base_layer_type), intent(in) :: this
+    !! Instance of the layer
+    character(*), intent(in) :: prefix
+    !! Node name prefix (e.g. "node_2")
+    character(*), dimension(:), intent(in) :: input_names
+    !! Fully-qualified upstream tensor names
+    type(onnx_node_type), intent(inout), dimension(:) :: nodes
+    !! Accumulator for ONNX nodes
+    integer, intent(inout) :: num_nodes
+    !! Current number of nodes
+    integer, intent(in) :: max_nodes
+    !! Maximum capacity
+    type(onnx_initialiser_type), intent(inout), dimension(:) :: inits
+    !! Accumulator for ONNX initialisers
+    integer, intent(inout) :: num_inits
+    !! Current number of initialisers
+    integer, intent(in) :: max_inits
+    !! Maximum capacity
+    integer, optional, intent(out) :: status
+    !! Export status
+    character(*), optional, intent(out) :: errmsg
+    !! Export error message
+    integer, optional, intent(in) :: format
+    !! Export format selector
+    logical, optional, intent(in) :: is_last_layer
+    !! Whether this is the last non-input layer
+
+    character(256) :: layer_name
+
+    if(allocated(this%name))then
+       layer_name = trim(this%name)
+    else
+       layer_name = trim(this%type)
+    end if
+
+    if(present(status)) status = ATHENA_ONNX_UNSUPPORTED
+    if(present(errmsg))then
+       errmsg = "layer '"//trim(layer_name)// &
+            "' does not provide an ONNX export implementation"
+    end if
+
+  end subroutine export_onnx_layer_base
 !###############################################################################
 
 

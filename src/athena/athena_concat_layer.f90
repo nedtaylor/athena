@@ -132,7 +132,7 @@ contains
     !! Verbosity level
 
 
-    this%name = "concatenate"
+    this%name = "concat"
     this%type = "merg"
     this%merge_mode = 2 ! concatenate mode
     this%input_layer_ids = input_layer_ids

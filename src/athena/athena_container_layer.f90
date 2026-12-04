@@ -13,12 +13,15 @@ module athena__container_layer
   private
 
   public :: container_layer_type
+  public :: register_layer_type
   public :: read_layer_container
   public :: list_of_layer_types
   public :: allocate_list_of_layer_types
+  public :: register_onnx_layer_creator
   public :: onnx_create_layer_container
   public :: list_of_onnx_layer_creators
   public :: allocate_list_of_onnx_layer_creators
+  public :: register_onnx_meta_layer_creator
   public :: onnx_meta_create_layer_container
   public :: list_of_onnx_meta_layer_creators
   public :: allocate_list_of_onnx_meta_layer_creators
@@ -72,7 +75,7 @@ module athena__container_layer
 
   type :: read_layer_container
      !! Type containing information needed to read a layer
-     character(20) :: name
+     character(64) :: name
      !! Name of the layer
      procedure(read_layer), nopass, pointer :: read_ptr => null()
      !! Pointer to the specific layer read function
@@ -83,7 +86,7 @@ module athena__container_layer
 
   type :: onnx_create_layer_container
      !! Type containing information needed to create a layer from ONNX
-     character(20) :: op_type
+     character(64) :: op_type
      !! Name of the layer
      procedure(create_from_onnx_layer), nopass, pointer :: create_ptr => null()
      !! Pointer to the specific layer creation function from ONNX
@@ -112,7 +115,7 @@ module athena__container_layer
 
   type :: onnx_meta_create_layer_container
      !! Type containing information needed to create a metadata layer from ONNX
-     character(30) :: layer_subtype
+     character(64) :: layer_subtype
      !! Metadata subtype name (e.g. "duvenaud", "dynamic_lno")
      procedure(create_gnn_from_onnx_layer), nopass, pointer :: &
           create_ptr => null()
@@ -257,6 +260,37 @@ module athena__container_layer
   end interface
 
   interface
+     module subroutine register_layer_type(name, read_ptr, status)
+       !! Register a layer type at runtime
+       character(*), intent(in) :: name
+       !! Name of the layer
+       procedure(read_layer), pointer :: read_ptr
+       !! Pointer to the specific layer read function
+       integer, optional, intent(out) :: status
+       !! Status: 0 = registered, 1 = duplicate, negative = error
+     end subroutine register_layer_type
+
+     module subroutine register_onnx_layer_creator(op_type, create_ptr, status)
+       !! Register an ONNX layer creator at runtime
+       character(*), intent(in) :: op_type
+       !! ONNX operation type
+       procedure(create_from_onnx_layer), pointer :: create_ptr
+       !! Pointer to the specific ONNX layer creation function
+       integer, optional, intent(out) :: status
+       !! Status: 0 = registered, 1 = duplicate, negative = error
+     end subroutine register_onnx_layer_creator
+
+     module subroutine register_onnx_meta_layer_creator( &
+          layer_subtype, create_ptr, status)
+       !! Register an ONNX metadata layer creator at runtime
+       character(*), intent(in) :: layer_subtype
+       !! Metadata subtype name
+       procedure(create_gnn_from_onnx_layer), pointer :: create_ptr
+       !! Pointer to the metadata layer creation function
+       integer, optional, intent(out) :: status
+       !! Status: 0 = registered, 1 = duplicate, negative = error
+     end subroutine register_onnx_meta_layer_creator
+
      module subroutine allocate_list_of_layer_types(addit_list)
        !! Allocate the list of layer types
        type(read_layer_container), dimension(:), intent(in), optional :: &
