@@ -1242,13 +1242,14 @@ contains
     end if
 
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_pad1d
     output%get_partial_left_val => get_partial_pad1d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'pad'
-       output%left_operand => input
+       call set_operation(output, 'pad')
+       output%left_operand => canonical(input)
     end if
 
   end function pad1d
@@ -1404,13 +1405,14 @@ contains
        call fill_edge_region_2d( input, output )
     end if
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_pad2d
     output%get_partial_left_val => get_partial_pad2d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'pad'
-       output%left_operand => input
+       call set_operation(output, 'pad')
+       output%left_operand => canonical(input)
     end if
 
   end function pad2d
@@ -1604,13 +1606,14 @@ contains
        call fill_face_region_3d( input, output )
     end if
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_pad3d
     output%get_partial_left_val => get_partial_pad3d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'pad'
-       output%left_operand => input
+       call set_operation(output, 'pad')
+       output%left_operand => canonical(input)
     end if
 
   end function pad3d

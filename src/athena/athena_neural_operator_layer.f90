@@ -50,8 +50,6 @@ module athena__neural_operator_layer
      !! Number of inputs (discretisation points of the input function)
      integer :: num_outputs
      !! Number of outputs (discretisation points of the output function)
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values (forward propagation)
    contains
      procedure, pass(this) :: get_num_params => get_num_params_neural_operator
      !! Get the number of parameters for the neural operator layer
@@ -116,7 +114,7 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
+    ! array_type components are non-owning handles; do not release them here.
 
   end subroutine finalise_neural_operator
 !###############################################################################
@@ -186,21 +184,23 @@ contains
     !! Instance of the neural operator layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Whether to use bias
     class(base_actv_type), allocatable :: activation_
     !! Activation function
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 
@@ -378,14 +378,12 @@ contains
     ! W: local transform  (n_out x n_in)
     call this%params(1)%allocate([this%weight_shape(:,1), 1])
     call this%params(1)%set_requires_grad(.true.)
-    this%params(1)%fix_pointer = .true.
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
 
     ! W_k: integral kernel coupling  (n_out x 1)
     call this%params(2)%allocate([this%num_outputs, 1, 1])
     call this%params(2)%set_requires_grad(.true.)
-    this%params(2)%fix_pointer = .true.
     this%params(2)%is_sample_dependent = .false.
     this%params(2)%is_temporary = .false.
 
@@ -394,7 +392,6 @@ contains
        num_inputs = this%num_inputs + 1
        call this%params(3)%allocate([this%bias_shape, 1])
        call this%params(3)%set_requires_grad(.true.)
-       this%params(3)%fix_pointer = .true.
        this%params(3)%is_sample_dependent = .false.
        this%params(3)%is_temporary = .false.
     end if
@@ -435,7 +432,6 @@ contains
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
     allocate(this%output(1,1))
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine init_neural_operator
 !###############################################################################
@@ -465,7 +461,7 @@ contains
     write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
 
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -735,7 +731,7 @@ contains
     implicit none
 
     ! Arguments
-    class(neural_operator_layer_type), intent(inout) :: this
+    class(neural_operator_layer_type), intent(inout), target :: this
     !! Instance of the neural operator layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -769,15 +765,10 @@ contains
     ! Apply activation function
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
-    else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_and_deallocate_source(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+    if(.not.this%activation%is_none)then
+       ptr => this%activation%apply(ptr)
     end if
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_neural_operator

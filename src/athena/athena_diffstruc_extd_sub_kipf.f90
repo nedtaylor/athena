@@ -47,14 +47,14 @@ contains
 
     c%indices = adj_ia
     c%adj_ja = adj_ja
+    c%value_partial_ok = .true.
     c%get_partial_left => get_partial_kipf_propagate_left
     c%get_partial_left_val => get_partial_kipf_propagate_left_val
     if(vertex_features%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = vertex_features%is_forward
-       c%operation = 'kipf_propagate'
-       c%left_operand => vertex_features
-       c%owns_left_operand = vertex_features%is_temporary
+       call set_operation(c, 'kipf_propagate')
+       c%left_operand => canonical(vertex_features)
     end if
   end function kipf_propagate
 !-------------------------------------------------------------------------------
@@ -73,10 +73,10 @@ contains
     output = reverse_kipf_propagate( upstream_grad, &
          this%indices, this%adj_ja, &
          num_features = [ &
-              this%left_operand%shape(1), this%right_operand%shape(1) &
+              this%left_operand%shape(1), this%left_operand%shape(1) &
          ], &
          num_elements = [ &
-              size(this%left_operand%val,2), size(this%right_operand%val,2) &
+              size(this%left_operand%val,2), 1 &
          ] &
     )
 
@@ -148,14 +148,14 @@ contains
 
     c%indices = adj_ia
     c%adj_ja = adj_ja
+    c%value_partial_ok = .true.
     c%get_partial_left => get_partial_left_reverse_kipf_propagate
     c%get_partial_left_val => get_partial_left_reverse_kipf_propagate_val
     if(a%requires_grad)then
        c%requires_grad = .true.
        c%is_forward = a%is_forward
-       c%operation = 'reverse_kipf_propagate'
-       c%left_operand => a
-       c%owns_left_operand = a%is_temporary
+       call set_operation(c, 'reverse_kipf_propagate')
+       c%left_operand => canonical(a)
     end if
   end function reverse_kipf_propagate
 !-------------------------------------------------------------------------------

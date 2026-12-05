@@ -37,6 +37,8 @@ module athena__maxpool1d_layer
      !! Set hyperparameters for 1D max pooling layer
      procedure, pass(this) :: read => read_maxpool1d
      !! Read 1D max pooling layer from file
+     procedure, pass(this) :: build_from_onnx => build_from_onnx_maxpool1d
+     !! Build 1D max pooling layer from ONNX node
 
      procedure, pass(this) :: forward => forward_maxpool1d
      !! Forward propagation derived type handler
@@ -433,7 +435,7 @@ contains
     implicit none
 
     ! Arguments
-    class(maxpool1d_layer_type), intent(inout) :: this
+    class(maxpool1d_layer_type), intent(inout), target :: this
     !! Instance of the 1D max pooling layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -451,7 +453,7 @@ contains
     case default
        ptr => maxpool1d(input(1,1), this%pool(1), this%strd(1))
     end select
-    call this%output(1,1)%assign_and_deallocate_source(ptr)
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_maxpool1d

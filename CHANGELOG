@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## Added
+- Added fused bias-plus-activation operations to speed up forward and backward passes for fully connected and 2D convolutional layers
+- Added layer container support in the form of block_layer_type, which allows for the construction of arbitrary layer sequences and sub-networks
+- Added softplus activation function
+- Added bencmarks/ directory to compare with other frameworks, including neural-fortran and PyTorch
+- Added thread handling
+- Added layer-specific booleans defining whether a layer is writeable via in athena format or ONNX format
+
+### Fixed
+- Fixed layer constructors so an omitted USE_BIAS and VERBOSE arguments no longer inherits a previous explicit value
+- Fixed activation layer rank-1 file I/O
+- Fixed DropBlock mask generation, normalisation, and inference-mode handling
+- Fixed shared merge-layer operand handling
+- Fixed orthogonal NOP (ONO) basis gradients for batch sizes greater than one
+- Fixed NOP ONNX round-trip segfault from layer finalisers releasing non-owning diffstruc `array_type` handles, and fixed spectral-filter ONNX layer type and weight-shape serialisation
+- Fixed namelist string handling in examples
+- Fixed ONNX and text file I/O for all layers
+
+### Changed
+- Orthogonal attention now implements the paper's per-mode positive gain `diag(softplus(μ))` and post-residual projection (`Φ diag(softplus(μ)) Φᵀu + u`, then `W` + activation)
+- Changed train() procedure verbosity so that negative numbers no longer print per-batch training
+- Improved memory handling
+- Improved user API to make memory management for PINNs more explicit and reduce the risk of memory leaks
+- Refactored forward and backward passes, achieving over 4.2x speedup for mnist and pinn_burgers examples on a single thread
+
+### Removed
+- Removed `key_dim`, `W_Q`, `W_K`, `W_V`, and the separate bypass from orthogonal attention
+- Removed `key_dim` from old text/ONNX checkpoints, which are now rejected
+- Removed per-layer `z` pre-activation scratch buffers from the neural operator layers
+
 ## [2.1.1] - 2026-04-15
 
 ## Added

@@ -61,8 +61,6 @@ module athena__dynamic_lno_layer
      !! Number of outputs (discretisation points)
      integer :: num_modes
      !! Number of Laplace spectral modes
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values
    contains
      procedure, pass(this) :: get_num_params => get_num_params_dynamic_lno
      procedure, pass(this) :: set_hyperparams => set_hyperparams_dynamic_lno
@@ -110,7 +108,7 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
+    ! array_type components are non-owning handles; do not release them here.
 
   end subroutine finalise_dynamic_lno
 !###############################################################################
@@ -167,16 +165,18 @@ contains
     !! Constructed dynamic LNO layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Effective verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Effective bias flag
     class(base_actv_type), allocatable :: activation_
     !! Materialised activation object
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Materialised kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
     if(present(activation))then
@@ -338,21 +338,18 @@ contains
     ! mu: learnable poles
     call this%params(1)%allocate([this%num_modes, 1, 1])
     call this%params(1)%set_requires_grad(.true.)
-    this%params(1)%fix_pointer = .true.
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
 
     ! beta: learnable residues
     call this%params(2)%allocate([this%num_modes, 1, 1])
     call this%params(2)%set_requires_grad(.true.)
-    this%params(2)%fix_pointer = .true.
     this%params(2)%is_sample_dependent = .false.
     this%params(2)%is_temporary = .false.
 
     ! W: local bypass weights
     call this%params(3)%allocate([this%num_outputs, this%num_inputs, 1])
     call this%params(3)%set_requires_grad(.true.)
-    this%params(3)%fix_pointer = .true.
     this%params(3)%is_sample_dependent = .false.
     this%params(3)%is_temporary = .false.
 
@@ -361,7 +358,6 @@ contains
        num_inputs = this%num_inputs + 1
        call this%params(4)%allocate([this%bias_shape, 1])
        call this%params(4)%set_requires_grad(.true.)
-       this%params(4)%fix_pointer = .true.
        this%params(4)%is_sample_dependent = .false.
        this%params(4)%is_temporary = .false.
     end if
@@ -402,7 +398,6 @@ contains
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
     allocate(this%output(1,1))
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine init_dynamic_lno
 !###############################################################################
@@ -441,7 +436,6 @@ contains
     call bases(1)%allocate( [this%num_modes, this%num_inputs, 1] )
     bases(1)%is_sample_dependent = .false.
     bases(1)%requires_grad = .false.
-    bases(1)%fix_pointer = .true.
     bases(1)%is_temporary = .false.
 
     do j = 1, this%num_inputs
@@ -463,7 +457,6 @@ contains
     call bases(2)%allocate( [this%num_outputs, this%num_modes, 1] )
     bases(2)%is_sample_dependent = .false.
     bases(2)%requires_grad = .false.
-    bases(2)%fix_pointer = .true.
     bases(2)%is_temporary = .false.
 
     do k = 1, this%num_modes
@@ -499,7 +492,7 @@ contains
     write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
     write(unit,'(3X,"NUM_MODES = ",I0)') this%num_modes
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -752,7 +745,7 @@ contains
     implicit none
 
     ! Arguments
-    class(dynamic_lno_layer_type), intent(inout) :: this
+    class(dynamic_lno_layer_type), intent(inout), target :: this
     !! Layer instance to execute
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input batch tensor collection
@@ -789,14 +782,11 @@ contains
     ! Apply activation
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+    if(this%activation%is_none)then
+       call this%output(1,1)%assign_replacing_history(ptr)
     else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_and_deallocate_source(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+       ptr => this%activation%apply(ptr)
+       call this%output(1,1)%assign_replacing_history(ptr)
     end if
     this%output(1,1)%is_temporary = .false.
 

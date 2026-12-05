@@ -1,602 +1,241 @@
 submodule (athena__diffstruc_extd) athena__diffstruc_extd_submodule_conv
   !! Submodule containing implementations for extended diffstruc array operations
+#ifdef _OPENMP
+  use omp_lib, only: omp_get_thread_num
+#endif
 
 contains
 
-!###############################################################################
   module function conv1d(input, kernel, stride, dilation) result(output)
     !! 1D convolution operation
     implicit none
-
-    ! Arguments
     type(array_type), intent(in), target :: input
     type(array_type), intent(in), target :: kernel
-    integer, intent(in) :: stride
-    integer, intent(in) :: dilation
+    integer, intent(in) :: stride, dilation
     type(array_type), pointer :: output
 
-    ! Local variables
-    integer :: i, k, c_in, c_out, s
-    integer :: i_in, k_idx
-    integer :: input_h, kernel_h, output_h, num_channels, num_filters
-    real(real32) :: conv_sum
-    integer, dimension(3) :: output_shape
-
-    ! Extract dimensions
-    ! input: [H_in, C_in, B]
-    ! kernel: [K, C_in, C_out]
-    input_h = input%shape(1)
-    num_channels = input%shape(2)
-    kernel_h = kernel%shape(1)
-    num_filters = kernel%shape(3)
-
-    ! Calculate output dimensions
-    output_h = (input_h - dilation*(kernel_h - 1) - 1) / &
-         stride + 1
-    output_shape = [output_h, num_filters, size(input%val, dim=2)]
-
-    output => input%create_result(array_shape = output_shape)
-    output%val = 0._real32
-
-    ! Perform convolution
-    do concurrent(s = 1:output_shape(3), c_out = 1:num_filters, &
-         i = 1:output_h)
-       conv_sum = 0._real32
-       do c_in = 1, num_channels
-          do k = 1, kernel_h
-             i_in = ( i - 1 ) * stride + ( k - 1 ) * dilation + 1
-             if(i_in .ge. 1 .and. i_in .le. input_h)then
-                k_idx = k + ( c_in - 1 ) * kernel_h + &
-                     ( c_out - 1 ) * kernel_h * num_channels
-                conv_sum = conv_sum + &
-                     input%val(i_in + ( c_in - 1 ) * input_h, s) * &
-                     kernel%val(k_idx, 1)
-             end if
-          end do
-       end do
-       output%val(i + (c_out-1)*output_h, s) = conv_sum
-    end do
-
-    ! Store parameters for backward pass
-    allocate(output%indices(2))
-    output%indices(1) = num_channels
-    output%indices(2) = num_filters
-    allocate(output%adj_ja(1,3))
-    output%adj_ja(1,1) = stride
-    output%adj_ja(1,2) = dilation
-    output%adj_ja(1,3) = kernel_h
-
-    output%get_partial_left => get_partial_conv1d_input
-    output%get_partial_right => get_partial_conv1d_kernel
-    output%get_partial_left_val => get_partial_conv1d_input_val
-    output%get_partial_right_val => get_partial_conv1d_kernel_val
-    if(input%requires_grad .or. kernel%requires_grad)then
-       output%requires_grad = .true.
-       output%is_forward = input%is_forward
-       output%operation = 'conv1d'
-       output%left_operand => input
-       output%right_operand => kernel
-    end if
-
+    output => conv_nd(input, kernel, 1, [stride], [dilation])
   end function conv1d
-!-------------------------------------------------------------------------------
-  function get_partial_conv1d_input(this, upstream_grad) result(output)
-    !! Get partial derivative wrt input for 1D convolution
-    implicit none
-
-    class(array_type), intent(inout) :: this
-    type(array_type), intent(in) :: upstream_grad
-    type(array_type) :: output
-
-    call output%allocate(array_shape = [ this%left_operand%shape, &
-         size(this%left_operand%val, dim=2) ])
-    call this%get_partial_left_val(upstream_grad%val, output%val)
-
-  end function get_partial_conv1d_input
-!-------------------------------------------------------------------------------
-  function get_partial_conv1d_kernel(this, upstream_grad) result(output)
-    !! Get partial derivative wrt kernel for 1D convolution
-    implicit none
-
-    class(array_type), intent(inout) :: this
-    type(array_type), intent(in) :: upstream_grad
-    type(array_type) :: output
-
-    call output%allocate(array_shape = [ this%right_operand%shape, 1 ])
-    call this%get_partial_right_val(upstream_grad%val, output%val)
-
-  end function get_partial_conv1d_kernel
-!-------------------------------------------------------------------------------
-  pure subroutine get_partial_conv1d_input_val(this, upstream_grad, output)
-    !! Get partial derivative wrt input for 1D convolution (subroutine version)
-    implicit none
-
-    class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
-    real(real32), dimension(:,:), intent(out) :: output
-
-    ! Local variables
-    integer :: i, k, c_in, c_out, s
-    integer :: i_in, k_idx, out_idx
-    integer :: input_h, kernel_h, output_h, num_channels, num_filters
-    integer :: stride, dilation
-    real(real32) :: grad_val, kernel_val
-
-
-    ! Unpack parameters
-    num_channels = this%indices(1)
-    num_filters = this%indices(2)
-    stride = this%adj_ja(1,1)
-    dilation = this%adj_ja(1,2)
-    kernel_h = this%adj_ja(1,3)
-
-    input_h = this%left_operand%shape(1)
-    output_h = this%shape(1)
-
-    output = 0._real32
-
-    ! Parallelised over batch, channels, and output positions
-    do concurrent(s = 1:size(upstream_grad, dim=2), c_in = 1:num_channels, &
-         i = 1:output_h, c_out = 1:num_filters)
-       out_idx = i + (c_out-1)*output_h
-       grad_val = upstream_grad(out_idx, s)
-
-       if(abs(grad_val) .gt. 1.e-30_real32)then
-          do k = 1, kernel_h
-             i_in = ( i - 1 ) * stride + ( k - 1 ) * dilation + 1
-             if(i_in .ge. 1 .and. i_in .le. input_h)then
-                k_idx = k + ( c_in - 1 ) * kernel_h + &
-                     ( c_out - 1 ) * kernel_h * num_channels
-                kernel_val = this%right_operand%val(k_idx, 1)
-                output(i_in + ( c_in - 1 ) * input_h, s) = &
-                     output(i_in + ( c_in - 1 ) * input_h, s) + &
-                     grad_val * kernel_val
-             end if
-          end do
-       end if
-    end do
-
-  end subroutine get_partial_conv1d_input_val
-!-------------------------------------------------------------------------------
-  pure subroutine get_partial_conv1d_kernel_val(this, upstream_grad, output)
-    !! Get partial derivative wrt kernel for 1D convolution (subroutine version)
-    implicit none
-
-    class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
-    real(real32), dimension(:,:), intent(out) :: output
-
-    ! Local variables
-    integer :: i, k, c_in, c_out, s
-    integer :: i_in, k_idx, out_idx
-    integer :: input_h, kernel_h, output_h, num_channels, num_filters
-    integer :: stride, dilation
-    real(real32) :: grad_sum
-
-
-    ! Unpack parameters
-    num_channels = this%indices(1)
-    num_filters = this%indices(2)
-    stride = this%adj_ja(1,1)
-    dilation = this%adj_ja(1,2)
-    kernel_h = this%adj_ja(1,3)
-
-    input_h = this%left_operand%shape(1)
-    output_h = this%shape(1)
-
-    output = 0._real32
-
-    ! Parallelised over filters, channels, and kernel positions
-    do concurrent(c_out = 1:num_filters, c_in = 1:num_channels, k = 1:kernel_h)
-       k_idx = k + ( c_in - 1 ) * kernel_h + &
-            ( c_out - 1 ) * kernel_h * num_channels
-
-       grad_sum = 0._real32
-       do s = 1, size(upstream_grad, dim=2)
-          do i = 1, output_h
-             i_in = ( i - 1 ) * stride + ( k - 1 ) * dilation + 1
-             if(i_in .ge. 1 .and. i_in .le. input_h)then
-                out_idx = i + ( c_out - 1 ) * output_h
-                grad_sum = grad_sum + upstream_grad(out_idx, s) * &
-                     this%left_operand%val(i_in + ( c_in - 1 ) * input_h, s)
-             end if
-          end do
-       end do
-       output(k_idx, 1) = grad_sum
-    end do
-
-  end subroutine get_partial_conv1d_kernel_val
-!###############################################################################
-
+!############################################################################---
 
 !###############################################################################
   module function conv2d(input, kernel, stride, dilation) result(output)
     !! 2D convolution operation
     implicit none
-
-    ! Arguments
     type(array_type), intent(in), target :: input
     type(array_type), intent(in), target :: kernel
-    integer, dimension(2), intent(in) :: stride
-    integer, dimension(2), intent(in) :: dilation
+    integer, dimension(2), intent(in) :: stride, dilation
     type(array_type), pointer :: output
 
-    ! Local variables
-    integer :: i, j, ki, kj, c_in, c_out, s
-    integer :: i_in, j_in, k_idx, out_idx, in_idx, in_base_idx, k_base_idx
-    integer :: input_h, input_w, kernel_h, kernel_w
-    integer :: output_h, output_w, num_channels, num_filters
-    integer :: channel_size_in, channel_size_out, kernel_channel_size
-    integer :: dil_kernel_h_m1, dil_kernel_w_m1
-    real(real32) :: conv_sum
-    integer, dimension(4) :: output_shape
-
-    ! Extract dimensions
-    ! input: [H_in, W_in, C_in, B]
-    ! kernel: [K_h, K_w, C_in, C_out]
-    input_h = input%shape(1)
-    input_w = input%shape(2)
-    num_channels = input%shape(3)
-    kernel_h = kernel%shape(1)
-    kernel_w = kernel%shape(2)
-    num_filters = kernel%shape(4)
-
-    ! Pre-compute common values
-    channel_size_in = input_h * input_w
-    kernel_channel_size = kernel_h * kernel_w
-    dil_kernel_h_m1 = dilation(1) * (kernel_h - 1)
-    dil_kernel_w_m1 = dilation(2) * (kernel_w - 1)
-
-    ! Calculate output dimensions
-    output_h = (input_h - dil_kernel_h_m1 - 1) / stride(1) + 1
-    output_w = (input_w - dil_kernel_w_m1 - 1) / stride(2) + 1
-    output_shape = [output_h, output_w, num_filters, &
-         size(input%val, dim=2)]
-
-    output => input%create_result(array_shape = output_shape)
-    output%val = 0._real32
-
-    channel_size_out = output_h * output_w
-
-    ! Perform convolution
-    do concurrent(s = 1:output_shape(4), c_out = 1:num_filters, &
-         j = 1:output_w, i = 1:output_h)
-       conv_sum = 0._real32
-       do c_in = 1, num_channels
-          in_base_idx = (c_in - 1) * channel_size_in
-          k_base_idx = (c_in - 1) * kernel_channel_size + &
-               (c_out - 1) * kernel_channel_size * num_channels
-          do kj = 1, kernel_w
-             j_in = (j - 1) * stride(2) + (kj - 1) * dilation(2) + 1
-             if(j_in .ge. 1 .and. j_in .le. input_w)then
-                do ki = 1, kernel_h
-                   i_in = (i - 1) * stride(1) + (ki - 1) * dilation(1) + 1
-                   if(i_in .ge. 1 .and. i_in .le. input_h)then
-                      in_idx = i_in + (j_in - 1) * input_h + in_base_idx
-                      k_idx = ki + (kj - 1) * kernel_h + k_base_idx
-                      conv_sum = conv_sum + input%val(in_idx, s) * &
-                           kernel%val(k_idx, 1)
-                   end if
-                end do
-             end if
-          end do
-       end do
-       out_idx = i + (j - 1) * output_h + (c_out - 1) * channel_size_out
-       output%val(out_idx, s) = conv_sum
-    end do
-
-    ! Store parameters for backward pass
-    allocate(output%indices(2))
-    output%indices(1) = num_channels
-    output%indices(2) = num_filters
-    allocate(output%adj_ja(2,3))
-    output%adj_ja(1:2,1) = stride
-    output%adj_ja(1:2,2) = dilation
-    output%adj_ja(1,3) = kernel_h
-    output%adj_ja(2,3) = kernel_w
-
-
-    output%get_partial_left => get_partial_conv2d_input
-    output%get_partial_right => get_partial_conv2d_kernel
-    output%get_partial_left_val => get_partial_conv2d_input_val
-    output%get_partial_right_val => get_partial_conv2d_kernel_val
-    if(input%requires_grad .or. kernel%requires_grad)then
-       output%requires_grad = .true.
-       output%is_forward = input%is_forward
-       output%operation = 'conv2d'
-       output%left_operand => input
-       output%right_operand => kernel
-    end if
-
+    output => conv_nd(input, kernel, 2, stride, dilation)
   end function conv2d
-!-------------------------------------------------------------------------------
-  function get_partial_conv2d_input(this, upstream_grad) result(output)
-    !! Get partial derivative wrt input for 2D convolution
-    implicit none
-
-    class(array_type), intent(inout) :: this
-    type(array_type), intent(in) :: upstream_grad
-    type(array_type) :: output
-
-    call output%allocate(array_shape = [ this%left_operand%shape, &
-         size(this%left_operand%val, dim=2) ])
-    call this%get_partial_left_val(upstream_grad%val, output%val)
-
-  end function get_partial_conv2d_input
-!-------------------------------------------------------------------------------
-  function get_partial_conv2d_kernel(this, upstream_grad) result(output)
-    !! Get partial derivative wrt kernel for 2D convolution
-    implicit none
-
-    class(array_type), intent(inout) :: this
-    type(array_type), intent(in) :: upstream_grad
-    type(array_type) :: output
-
-    call output%allocate(array_shape = [ this%right_operand%shape, 1 ])
-    call this%get_partial_right_val(upstream_grad%val, output%val)
-
-  end function get_partial_conv2d_kernel
-!-------------------------------------------------------------------------------
-  pure subroutine get_partial_conv2d_input_val(this, upstream_grad, output)
-    !! Get partial derivative wrt input for 2D convolution (subroutine version)
-    implicit none
-
-    class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
-    real(real32), dimension(:,:), intent(out) :: output
-
-    ! Local variables
-    integer :: i, j, ki, kj, c_in, c_out, s
-    integer :: i_in, j_in, k_idx, out_idx, in_idx
-    integer :: in_base_idx, k_base_idx, kernel_channel_size
-    integer :: input_h, input_w, kernel_h, kernel_w
-    integer :: output_h, output_w, num_channels, num_filters
-    integer, dimension(2) :: stride, dilation
-    integer :: channel_size_in, channel_size_out
-    real(real32) :: grad_val, kernel_val
-
-
-    ! Unpack parameters
-    num_channels = this%indices(1)
-    num_filters = this%indices(2)
-    stride = this%adj_ja(1:2,1)
-    dilation = this%adj_ja(1:2,2)
-    kernel_h = this%adj_ja(1,3)
-    kernel_w = this%adj_ja(2,3)
-
-    input_h = this%left_operand%shape(1)
-    input_w = this%left_operand%shape(2)
-    output_h = this%shape(1)
-    output_w = this%shape(2)
-    channel_size_in  = input_h * input_w
-    channel_size_out = output_h * output_w
-    kernel_channel_size = kernel_h * kernel_w
-
-    output = 0._real32
-
-    ! Parallelised over batch, output channels, output spatial dims
-    do concurrent(s = 1:size(upstream_grad, dim=2), c_out = 1:num_filters, &
-         j = 1:output_w, i = 1:output_h)
-       out_idx = i + (j-1)*output_h + (c_out-1)*channel_size_out
-       grad_val = upstream_grad(out_idx, s)
-
-       if(abs(grad_val) .gt. 1.e-30_real32)then
-          do c_in = 1, num_channels
-             in_base_idx = (c_in - 1) * channel_size_in
-             k_base_idx = (c_in - 1) * kernel_channel_size + &
-                  (c_out - 1) * kernel_channel_size * num_channels
-
-             do kj = 1, kernel_w
-                j_in = (j - 1) * stride(2) + (kj - 1) * dilation(2) + 1
-                if(j_in .ge. 1 .and. j_in .le. input_w)then
-                   do ki = 1, kernel_h
-                      i_in = (i - 1) * stride(1) + (ki - 1) * dilation(1) + 1
-                      if(i_in .ge. 1 .and. i_in .le. input_h)then
-                         in_idx = i_in + (j_in - 1) * input_h + in_base_idx
-                         k_idx = (kernel_h - ki + 1) + &
-                              (kernel_w - kj) * kernel_h + k_base_idx
-                         kernel_val = this%right_operand%val(k_idx, 1)
-                         output(in_idx, s) = output(in_idx, s) + &
-                              grad_val * kernel_val
-                      end if
-                   end do
-                end if
-             end do
-          end do
-       end if
-    end do
-
-  end subroutine get_partial_conv2d_input_val
-!-------------------------------------------------------------------------------
-  pure subroutine get_partial_conv2d_kernel_val(this, upstream_grad, output)
-    !! Get partial derivative wrt kernel for 2D convolution (subroutine version)
-    implicit none
-
-    class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
-    real(real32), dimension(:,:), intent(out) :: output
-
-    ! Local variables
-    integer :: i, j, ki, kj, c_in, c_out, s
-    integer :: i_in, j_in, k_idx, out_idx, in_idx
-    integer :: in_base_idx, out_base_idx, k_base_idx, kernel_channel_size
-    integer :: input_h, input_w, kernel_h, kernel_w
-    integer :: output_h, output_w, num_channels, num_filters
-    integer, dimension(2) :: stride, dilation
-    integer :: channel_size_in, channel_size_out
-    real(real32) :: grad_sum
-
-
-    ! Unpack parameters
-    num_channels = this%indices(1)
-    num_filters = this%indices(2)
-    stride = this%adj_ja(1:2,1)
-    dilation = this%adj_ja(1:2,2)
-    kernel_h = this%adj_ja(1,3)
-    kernel_w = this%adj_ja(2,3)
-
-    input_h = this%left_operand%shape(1)
-    input_w = this%left_operand%shape(2)
-    output_h = this%shape(1)
-    output_w = this%shape(2)
-    channel_size_in  = input_h * input_w
-    channel_size_out = output_h * output_w
-    kernel_channel_size = kernel_h * kernel_w
-
-    output = 0._real32
-
-    ! Parallelised over filters, channels, and kernel dimensions
-    do concurrent(c_out = 1:num_filters, c_in = 1:num_channels, &
-         kj = 1:kernel_w, ki = 1:kernel_h)
-       out_base_idx = (c_out - 1) * channel_size_out
-       in_base_idx = (c_in - 1) * channel_size_in
-       k_base_idx = (c_in - 1) * kernel_channel_size + &
-            (c_out - 1) * kernel_channel_size * num_channels
-       k_idx = ki + (kj - 1) * kernel_h + k_base_idx
-
-       grad_sum = 0._real32
-       do s = 1, size(upstream_grad, dim=2)
-          do j = 1, output_w
-             j_in = (j - 1) * stride(2) + (kj - 1) * dilation(2) + 1
-             if(j_in .ge. 1 .and. j_in .le. input_w)then
-                do i = 1, output_h
-                   i_in = (i - 1) * stride(1) + (ki - 1) * dilation(1) + 1
-                   if(i_in .ge. 1 .and. i_in .le. input_h)then
-                      in_idx  = i_in + (j_in - 1) * input_h + in_base_idx
-                      out_idx = i + (j - 1) * output_h + out_base_idx
-                      grad_sum = grad_sum + &
-                           upstream_grad(out_idx, s) * this%left_operand%val(in_idx, s)
-                   end if
-                end do
-             end if
-          end do
-       end do
-       output(k_idx, 1) = grad_sum
-    end do
-
-  end subroutine get_partial_conv2d_kernel_val
-!###############################################################################
-
+!############################################################################---
 
 !###############################################################################
   module function conv3d(input, kernel, stride, dilation) result(output)
     !! 3D convolution operation
     implicit none
-
-    ! Arguments
     type(array_type), intent(in), target :: input
     type(array_type), intent(in), target :: kernel
-    integer, dimension(3), intent(in) :: stride
-    integer, dimension(3), intent(in) :: dilation
+    integer, dimension(3), intent(in) :: stride, dilation
     type(array_type), pointer :: output
 
-    ! Local variables
-    integer :: i, j, k, ki, kj, kk, c_in, c_out, s
-    integer :: i_in, j_in, k_in, k_idx, out_idx, in_idx
-    integer :: input_h, input_w, input_d, kernel_h, kernel_w, kernel_d
-    integer :: output_h, output_w, output_d
-    integer :: num_channels, num_filters
-    integer :: channel_size_in, channel_size_out
-    real(real32) :: conv_sum
-    integer, dimension(5) :: output_shape
+    output => conv_nd(input, kernel, 3, stride, dilation)
+  end function conv3d
+!############################################################################---
 
-    ! Extract dimensions
-    ! input: [H_in, W_in, D_in, C_in, B]
-    ! kernel: [K_h, K_w, K_d, C_in, C_out]
-    input_h = input%shape(1)
-    input_w = input%shape(2)
-    input_d = input%shape(3)
-    num_channels = input%shape(4)
-    kernel_h = kernel%shape(1)
-    kernel_w = kernel%shape(2)
-    kernel_d = kernel%shape(3)
-    num_filters = kernel%shape(5)
+!###############################################################################
+  function conv_nd(input, kernel, nd, stride, dilation) result(output)
+    !! Shared forward path for 1D/2D/3D convolution.
+    !!
+    !! For each sample, the receptive-field patches are gathered into a
+    !! K x positions matrix (K = C_in * kernel volume) and multiplied by the
+    !! kernel with one dense product. All dimensions use the same value and
+    !! gradient code; only the geometry differs.
+    type(array_type), intent(in), target :: input
+    type(array_type), intent(in), target :: kernel
+    integer, intent(in) :: nd
+    integer, dimension(nd), intent(in) :: stride, dilation
+    type(array_type), pointer :: output
 
-    ! Calculate output dimensions
-    output_h = (input_h - dilation(1)*(kernel_h - 1) - 1) / &
-         stride(1) + 1
-    output_w = (input_w - dilation(2)*(kernel_w - 1) - 1) / &
-         stride(2) + 1
-    output_d = (input_d - dilation(3)*(kernel_d - 1) - 1) / &
-         stride(3) + 1
-    output_shape = [output_h, output_w, output_d, num_filters, &
-         size(input%val, dim=2)]
+    integer :: d, s, nth
+    integer :: in_dims(3), k_dims(3), out_dims(3), shape_(5)
+    integer :: stride_(3), dilation_(3)
+    integer :: num_channels, num_filters, kernel_volume
+    integer :: num_positions, kernel_size
+    integer, allocatable :: table(:,:)
+    real(real32), dimension(:), allocatable :: col
 
-    output => input%create_result(array_shape = output_shape)
-    output%val = 0._real32
-
-    channel_size_in = input_h * input_w * input_d
-    channel_size_out = output_h * output_w * output_d
-
-    ! Perform convolution - optimised with do concurrent
-    do concurrent(s = 1:output_shape(5), c_out = 1:num_filters, &
-         k = 1:output_d, j = 1:output_w, i = 1:output_h)
-
-       conv_sum = 0._real32
-       do c_in = 1, num_channels
-          do kk = 1, kernel_d
-             k_in = ( k - 1 ) * stride(3) + ( kk - 1 ) * dilation(3) + 1
-             if(k_in .ge. 1 .and. k_in .le. input_d)then
-                do kj = 1, kernel_w
-                   j_in = ( j - 1 ) * stride(2) + (kj - 1) * dilation(2) + 1
-                   if(j_in .ge. 1 .and. j_in .le. input_w)then
-                      do ki = 1, kernel_h
-                         i_in = ( i - 1 ) * stride(1) + &
-                              ( ki - 1 ) * dilation(1) + 1
-                         if(i_in .ge. 1 .and. i_in .le. input_h)then
-                            in_idx = i_in + ( j_in - 1 ) * input_h + &
-                                 ( k_in - 1 ) * input_h * input_w + &
-                                 ( c_in - 1 ) * channel_size_in
-                            k_idx = ki + ( kj - 1 ) * kernel_h + &
-                                 ( kk - 1 ) * kernel_h * kernel_w + &
-                                 ( c_in - 1 ) * kernel_h * kernel_w * &
-                                 kernel_d + &
-                                 ( c_out - 1 ) * kernel_h * kernel_w * &
-                                 kernel_d * num_channels
-                            conv_sum = conv_sum + input%val(in_idx, s) * &
-                                 kernel%val(k_idx, 1)
-                         end if
-                      end do
-                   end if
-                end do
-             end if
-          end do
-       end do
-       out_idx = i + ( j - 1 ) * output_h + &
-            ( k - 1 ) * output_h * output_w + &
-            ( c_out - 1 ) * channel_size_out
-       output%val(out_idx, s) = conv_sum
+    in_dims = 0
+    k_dims = 0
+    out_dims = 0
+    stride_ = 0
+    dilation_ = 0
+    do d = 1, nd
+       in_dims(d) = input%shape(d)
+       k_dims(d) = kernel%shape(d)
+       stride_(d) = stride(d)
+       dilation_(d) = dilation(d)
+       out_dims(d) = (in_dims(d) - dilation(d)*(k_dims(d)-1) - 1) / &
+            stride(d) + 1
     end do
+    num_channels = input%shape(nd+1)
+    num_filters = kernel%shape(nd+2)
+    kernel_volume = product(k_dims(1:nd))
+    num_positions = product(out_dims(1:nd))
+    kernel_size = num_channels * kernel_volume
 
-    ! Store parameters for backward pass
-    allocate(output%indices(2))
+    shape_(1:nd) = out_dims(1:nd)
+    shape_(nd+1) = num_filters
+    shape_(nd+2) = size(input%val, dim=2)
+    output => input%create_result(array_shape = shape_(1:nd+2))
+
+    call conv_build_table(table, in_dims, k_dims, out_dims, stride_, &
+         dilation_, nd, num_channels, kernel_size, num_positions)
+    ! Each sample owns its column of the output, the patch buffer and the
+    ! matrix product, so the loop threads safely; the table and kernel are
+    ! read-only. Threading is opt-in: the default context requests one thread,
+    ! which is faster here because each matrix product is small and BLAS
+    ! already uses the available cores for larger shapes.
+    nth = 1
+#ifdef _OPENMP
+    nth = get_num_threads(context_of(input))
+    if(nth <= 0) nth = 1
+#endif
+    !$omp parallel do schedule(static) private(col) num_threads(nth) &
+    !$omp if(nth > 1 .and. size(input%val, dim=2) > 1)
+    do s = 1, size(input%val, dim=2)
+       allocate(col(kernel_size * num_positions))
+       call conv_gather(input%val, col, table, s, kernel_size, num_positions)
+       call gemm('T', 'N', num_positions, num_filters, kernel_size, &
+            col, kernel_size, kernel%val(:,1), kernel_size, 0.0_real32, &
+            output%val(1:num_positions*num_filters, s), num_positions)
+       deallocate(col)
+    end do
+    !$omp end parallel do
+    deallocate(table)
+
+    allocate(output%indices(3))
     output%indices(1) = num_channels
     output%indices(2) = num_filters
-    allocate(output%adj_ja(3,3))
-    output%adj_ja(1:3,1) = stride
-    output%adj_ja(1:3,2) = dilation
-    output%adj_ja(1,3) = kernel_h
-    output%adj_ja(2,3) = kernel_w
-    output%adj_ja(3,3) = kernel_d
+    output%indices(3) = nd
+    allocate(output%adj_ja(nd,3))
+    output%adj_ja(:,1) = stride
+    output%adj_ja(:,2) = dilation
+    output%adj_ja(:,3) = k_dims(1:nd)
 
-    output%get_partial_left => get_partial_conv3d_input
-    output%get_partial_right => get_partial_conv3d_kernel
-    output%get_partial_left_val => get_partial_conv3d_input_val
-    output%get_partial_right_val => get_partial_conv3d_kernel_val
+    output%value_partial_ok = .true.
+    output%get_partial_left => get_partial_conv_input
+    output%get_partial_right => get_partial_conv_kernel
+    output%get_partial_left_val => get_partial_conv_input_val
+    output%get_partial_right_val => get_partial_conv_kernel_val
+    output%get_partial_right_val_sum => get_partial_conv_kernel_val_sum
     if(input%requires_grad .or. kernel%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'conv3d'
-       output%left_operand => input
-       output%right_operand => kernel
+       call set_operation(output, 'conv'//char(iachar('0') + nd)//'d')
+       output%left_operand => canonical(input)
+       output%right_operand => canonical(kernel)
     end if
+  end function conv_nd
+!############################################################################---
 
-  end function conv3d
-!-------------------------------------------------------------------------------
-  function get_partial_conv3d_input(this, upstream_grad) result(output)
-    !! Get partial derivative wrt input for 3D convolution
+!###############################################################################
+  subroutine conv_build_table(table, in_dims, k_dims, out_dims, stride, &
+       dilation, nd, num_channels, kernel_size, num_positions)
+    !! Map every (kernel tap, output position) to its input offset.
+    !!
+    !! A zero entry marks a tap outside the input (only possible with padding
+    !! geometries that the layers do not produce). The table removes all index
+    !! arithmetic from the gather/scatter loops.
+    integer, allocatable, intent(out) :: table(:,:)
+    integer, dimension(3), intent(in) :: in_dims, k_dims, out_dims
+    integer, dimension(3), intent(in) :: stride, dilation
+    integer, intent(in) :: nd, num_channels, kernel_size, num_positions
+
+    integer :: d, hw, ci, tap, k, t, in_volume, kernel_volume
+    integer :: opos(3), kpos(3), ipos(3), offset, base, idx
+
+    allocate(table(kernel_size, num_positions))
+    table = 0
+    in_volume = product(in_dims(1:nd))
+    kernel_volume = product(k_dims(1:nd))
+    do hw = 1, num_positions
+       t = hw - 1
+       do d = 1, nd
+          opos(d) = mod(t, out_dims(d)) + 1
+          t = t / out_dims(d)
+       end do
+       do ci = 1, num_channels
+          do tap = 1, kernel_volume
+             t = tap - 1
+             do d = 1, nd
+                kpos(d) = mod(t, k_dims(d)) + 1
+                t = t / k_dims(d)
+             end do
+             offset = 1
+             base = 1
+             do d = 1, nd
+                ipos(d) = (opos(d)-1)*stride(d) + (kpos(d)-1)*dilation(d) + 1
+                if(ipos(d) < 1 .or. ipos(d) > in_dims(d)) exit
+                offset = offset + (ipos(d)-1)*base
+                base = base * in_dims(d)
+             end do
+             k = tap + (ci-1)*kernel_volume
+             if(d > nd) table(k,hw) = offset + (ci-1)*in_volume
+          end do
+       end do
+    end do
+  end subroutine conv_build_table
+!############################################################################---
+
+!###############################################################################
+  pure subroutine conv_gather(input_val, col, table, s, kernel_size, num_positions)
+    !! Gather one sample's receptive fields into the patch matrix.
+    real(real32), dimension(:,:), intent(in) :: input_val
+    real(real32), dimension(:), intent(out) :: col
+    integer, dimension(:,:), intent(in) :: table
+    integer, intent(in) :: s, kernel_size, num_positions
+    integer :: hw, k, idx
+
+    do hw = 1, num_positions
+       do k = 1, kernel_size
+          idx = table(k, hw)
+          if(idx > 0) then
+             col(k + (hw-1)*kernel_size) = input_val(idx, s)
+          else
+             col(k + (hw-1)*kernel_size) = 0.0_real32
+          end if
+       end do
+    end do
+  end subroutine conv_gather
+!############################################################################---
+
+!###############################################################################
+  pure subroutine conv_scatter_add(dcol, xgrad, table, s, kernel_size, num_positions)
+    !! Scatter-add one sample's patch gradients back to the input.
+    real(real32), dimension(:), intent(in) :: dcol
+    real(real32), dimension(:,:), intent(inout) :: xgrad
+    integer, dimension(:,:), intent(in) :: table
+    integer, intent(in) :: s, kernel_size, num_positions
+    integer :: hw, k, idx
+
+    do hw = 1, num_positions
+       do k = 1, kernel_size
+          idx = table(k, hw)
+          if(idx > 0) then
+             xgrad(idx, s) = xgrad(idx, s) + &
+                  dcol(k + (hw-1)*kernel_size)
+          end if
+       end do
+    end do
+  end subroutine conv_scatter_add
+!############################################################################---
+
+!###############################################################################
+  function get_partial_conv_input(this, upstream_grad) result(output)
+    !! Graph-building partial with respect to the input.
     implicit none
-
     class(array_type), intent(inout) :: this
     type(array_type), intent(in) :: upstream_grad
     type(array_type) :: output
@@ -604,202 +243,195 @@ contains
     call output%allocate(array_shape = [ this%left_operand%shape, &
          size(this%left_operand%val, dim=2) ])
     call this%get_partial_left_val(upstream_grad%val, output%val)
+  end function get_partial_conv_input
+!############################################################################---
 
-  end function get_partial_conv3d_input
-!-------------------------------------------------------------------------------
-  function get_partial_conv3d_kernel(this, upstream_grad) result(output)
-    !! Get partial derivative wrt kernel for 3D convolution
+!###############################################################################
+  function get_partial_conv_kernel(this, upstream_grad) result(output)
+    !! Graph-building partial with respect to the kernel.
     implicit none
-
     class(array_type), intent(inout) :: this
     type(array_type), intent(in) :: upstream_grad
     type(array_type) :: output
 
     call output%allocate(array_shape = [ this%right_operand%shape, 1 ])
     call this%get_partial_right_val(upstream_grad%val, output%val)
+  end function get_partial_conv_kernel
+!############################################################################---
 
-  end function get_partial_conv3d_kernel
-!-------------------------------------------------------------------------------
-  pure subroutine get_partial_conv3d_input_val(this, upstream_grad, output)
-    !! Get partial derivative wrt input for 3D convolution (subroutine version)
-    implicit none
-
-    class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
-    real(real32), dimension(:,:), intent(out) :: output
-
-    ! Local variables
-    integer :: i, j, k, ki, kj, kk, c_in, c_out, s
-    integer :: i_in, j_in, k_in, k_idx, out_idx, in_idx
-    integer :: input_h, input_w, input_d, kernel_h, kernel_w, kernel_d
-    integer :: output_h, output_w, output_d
-    integer :: num_channels, num_filters
-    integer :: channel_size_in, channel_size_out
-    integer, dimension(3) :: stride, dilation
-    real(real32) :: grad_val, kernel_val
-
-
-    ! Unpack parameters
-    num_channels = this%indices(1)
-    num_filters = this%indices(2)
-    stride = this%adj_ja(1:3,1)
-    dilation = this%adj_ja(1:3,2)
-    kernel_h = this%adj_ja(1,3)
-    kernel_w = this%adj_ja(2,3)
-    kernel_d = this%adj_ja(3,3)
-
-    input_h = this%left_operand%shape(1)
-    input_w = this%left_operand%shape(2)
-    input_d = this%left_operand%shape(3)
-    output_h = this%shape(1)
-    output_w = this%shape(2)
-    output_d = this%shape(3)
-
-    output = 0._real32
-
-    channel_size_in = input_h * input_w * input_d
-    channel_size_out = output_h * output_w * output_d
-
-    do s = 1, size(upstream_grad, dim=2)
-       do c_in = 1, num_channels
-          do k = 1, output_d
-             do j = 1, output_w
-                do i = 1, output_h
-                   do c_out = 1, num_filters
-                      out_idx = i + ( j - 1 ) * output_h + &
-                           ( k - 1 ) * output_h * output_w + &
-                           ( c_out - 1 ) * channel_size_out
-                      grad_val = upstream_grad(out_idx, s)
-
-                      do kk = 1, kernel_d
-                         k_in = ( k - 1 ) * stride(3) + &
-                              ( kk - 1 ) * dilation(3) + 1
-                         if( k_in .ge. 1 .and. k_in .le. input_d )then
-                            do kj = 1, kernel_w
-                               j_in = ( j - 1 ) * stride(2) + &
-                                    ( kj - 1 ) * dilation(2) + 1
-                               if( j_in .ge. 1 .and. j_in .le. input_w )then
-                                  do ki = 1, kernel_h
-                                     i_in = ( i - 1 ) * stride(1) + &
-                                          ( ki - 1 ) * dilation(1) + 1
-                                     if( i_in .ge. 1 .and. &
-                                          i_in .le. input_h )then
-                                        in_idx = i_in + &
-                                             ( j_in - 1 ) * input_h + &
-                                             ( k_in - 1 ) * input_h * input_w + &
-                                             ( c_in - 1 ) * channel_size_in
-                                        k_idx = ki + ( kj - 1 ) * kernel_h + &
-                                             ( kk - 1 ) * kernel_h * kernel_w + &
-                                             ( c_in - 1 ) * kernel_h * &
-                                             kernel_w * kernel_d + &
-                                             ( c_out - 1 ) * kernel_h * &
-                                             kernel_w * kernel_d * num_channels
-                                        kernel_val = this%right_operand%val(k_idx, 1)
-                                        output(in_idx, s) = &
-                                             output(in_idx, s) + &
-                                             grad_val * kernel_val
-                                     end if
-                                  end do
-                               end if
-                            end do
-                         end if
-                      end do
-                   end do
-                end do
-             end do
-          end do
-       end do
-    end do
-
-  end subroutine get_partial_conv3d_input_val
-!-------------------------------------------------------------------------------
-  pure subroutine get_partial_conv3d_kernel_val(this, upstream_grad, output)
-    !! Get partial derivative wrt kernel for 3D convolution (subroutine version)
-    implicit none
-
-    class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
-    real(real32), dimension(:,:), intent(out) :: output
-
-    ! Local variables
-    integer :: i, j, k, ki, kj, kk, c_in, c_out, s
-    integer :: i_in, j_in, k_in, k_idx, out_idx, in_idx
-    integer :: input_h, input_w, input_d, kernel_h, kernel_w, kernel_d
-    integer :: output_h, output_w, output_d
-    integer :: num_channels, num_filters
-    integer :: channel_size_in, channel_size_out
-    integer, dimension(3) :: stride, dilation
-    real(real32) :: grad_sum
-
-
-    ! Unpack parameters
-    num_channels = this%indices(1)
-    num_filters = this%indices(2)
-    stride = this%adj_ja(1:3,1)
-    dilation = this%adj_ja(1:3,2)
-    kernel_h = this%adj_ja(1,3)
-    kernel_w = this%adj_ja(2,3)
-    kernel_d = this%adj_ja(3,3)
-
-    input_h = this%left_operand%shape(1)
-    input_w = this%left_operand%shape(2)
-    input_d = this%left_operand%shape(3)
-    output_h = this%shape(1)
-    output_w = this%shape(2)
-    output_d = this%shape(3)
-
-    output = 0._real32
-
-    channel_size_in = input_h * input_w * input_d
-    channel_size_out = output_h * output_w * output_d
-
-    do c_out = 1, num_filters
-       do c_in = 1, num_channels
-          do kk = 1, kernel_d
-             do kj = 1, kernel_w
-                do ki = 1, kernel_h
-                   k_idx = ki + (kj-1)*kernel_h + &
-                        (kk-1)*kernel_h*kernel_w + &
-                        (c_in-1)*kernel_h*kernel_w*kernel_d + &
-                        (c_out-1)*kernel_h*kernel_w*kernel_d*num_channels
-
-                   grad_sum = 0._real32
-                   do s = 1, size(upstream_grad, dim=2)
-                      do k = 1, output_d
-                         k_in = (k-1)*stride(3) + (kk-1)*dilation(3) + 1
-                         if(k_in .ge. 1 .and. k_in .le. input_d)then
-                            do j = 1, output_w
-                               j_in = (j-1)*stride(2) + &
-                                    (kj-1)*dilation(2) + 1
-                               if(j_in .ge. 1 .and. j_in .le. input_w)then
-                                  do i = 1, output_h
-                                     i_in = (i-1)*stride(1) + &
-                                          (ki-1)*dilation(1) + 1
-                                     if(i_in .ge. 1 .and. i_in .le. input_h)then
-                                        in_idx = i_in + (j_in-1)*input_h + &
-                                             (k_in-1)*input_h*input_w + &
-                                             (c_in-1)*channel_size_in
-                                        out_idx = i + (j-1)*output_h + &
-                                             (k-1)*output_h*output_w + &
-                                             (c_out-1)*channel_size_out
-                                        grad_sum = grad_sum + &
-                                             upstream_grad(out_idx, s) * &
-                                             this%left_operand%val(in_idx, s)
-                                     end if
-                                  end do
-                               end if
-                            end do
-                         end if
-                      end do
-                   end do
-                   output(k_idx, 1) = grad_sum
-                end do
-             end do
-          end do
-       end do
-    end do
-
-  end subroutine get_partial_conv3d_kernel_val
 !###############################################################################
+  subroutine get_partial_conv_input_val(this, upstream_grad, output)
+    !! Gradient with respect to the input: one dense product per sample plus
+    !! scatter-add of the patch gradients.
+    implicit none
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), intent(out) :: output
+
+    integer :: nd, s, d, ns, nth
+    integer :: in_dims(3), k_dims(3), out_dims(3), stride_(3), dilation_(3)
+    integer :: num_channels, num_filters, kernel_volume, kernel_size
+    integer :: num_positions
+    integer, allocatable :: table(:,:)
+    real(real32), dimension(:), allocatable :: dcol
+
+    call conv_unpack(this, nd, in_dims, k_dims, out_dims, stride_, dilation_, &
+         num_channels, num_filters, kernel_volume, kernel_size, num_positions)
+    call conv_build_table(table, in_dims, k_dims, out_dims, stride_, &
+         dilation_, nd, num_channels, kernel_size, num_positions)
+
+    output = 0.0_real32
+    ns = size(upstream_grad, dim=2)
+    nth = effective_threads(this)
+    if(nth <= 1)then
+       allocate(dcol(kernel_size * num_positions))
+       do s = 1, ns
+          call gemm('N', 'T', kernel_size, num_positions, num_filters, &
+               this%right_operand%val(:,1), kernel_size, &
+               upstream_grad(1:num_positions*num_filters, s), num_positions, &
+               0.0_real32, dcol, kernel_size)
+          call conv_scatter_add(dcol, output, table, s, kernel_size, num_positions)
+       end do
+       deallocate(dcol)
+    else
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(ns > 1) private(dcol)
+       do s = 1, ns
+          allocate(dcol(kernel_size * num_positions))
+          call gemm('N', 'T', kernel_size, num_positions, num_filters, &
+               this%right_operand%val(:,1), kernel_size, &
+               upstream_grad(1:num_positions*num_filters, s), num_positions, &
+               0.0_real32, dcol, kernel_size)
+          call conv_scatter_add(dcol, output, table, s, kernel_size, num_positions)
+          deallocate(dcol)
+       end do
+       !$omp end parallel do
+    end if
+    deallocate(table)
+  end subroutine get_partial_conv_input_val
+!############################################################################---
+
+!###############################################################################
+  subroutine get_partial_conv_kernel_val(this, upstream_grad, output)
+    !! Gradient with respect to the kernel for one buffered call.
+    !!
+    !! The batch-reduced result is written to the first column and every other
+    !! column is zeroed, so a caller that sums columns still gets the correct
+    !! value instead of relying on scratch contents.
+    implicit none
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), intent(out) :: output
+
+    output = 0.0_real32
+    call get_partial_conv_kernel_val_sum(this, upstream_grad, output(:,1))
+  end subroutine get_partial_conv_kernel_val
+!############################################################################---
+
+!###############################################################################
+  subroutine get_partial_conv_kernel_val_sum(this, upstream_grad, output)
+    !! Batch-summed gradient with respect to the kernel, written straight into
+    !! the caller's accumulator.
+    implicit none
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:), intent(out) :: output
+
+    integer :: nd, s, tid, nth
+    integer :: in_dims(3), k_dims(3), out_dims(3), stride_(3), dilation_(3)
+    integer :: num_channels, num_filters, kernel_volume, kernel_size
+    integer :: num_positions
+    integer, allocatable :: table(:,:)
+    real(real32), dimension(:), allocatable :: col
+    real(real32), dimension(:,:), allocatable :: local_acc
+    logical :: use_threads
+
+    call conv_unpack(this, nd, in_dims, k_dims, out_dims, stride_, dilation_, &
+         num_channels, num_filters, kernel_volume, kernel_size, num_positions)
+    call conv_build_table(table, in_dims, k_dims, out_dims, stride_, &
+         dilation_, nd, num_channels, kernel_size, num_positions)
+    output = 0.0_real32
+
+    nth = effective_threads(this)
+    use_threads = .false.
+#ifdef _OPENMP
+    use_threads = nth > 1 .and. size(upstream_grad, dim=2) > 1
+#endif
+
+    if(.not. use_threads)then
+       allocate(col(kernel_size * num_positions))
+       do s = 1, size(upstream_grad, dim=2)
+          call conv_gather(this%left_operand%val, col, table, s, &
+               kernel_size, num_positions)
+          call gemm('N', 'N', kernel_size, num_filters, num_positions, &
+               col, kernel_size, &
+               upstream_grad(1:num_positions*num_filters, s), num_positions, &
+               1.0_real32, output, kernel_size)
+       end do
+       deallocate(col)
+    else
+#ifdef _OPENMP
+       ! Each thread accumulates its samples into a private column, then the
+       ! columns are combined. Sample order across threads is not preserved.
+       allocate(local_acc(kernel_size * num_filters, nth))
+       local_acc = 0.0_real32
+       !$omp parallel num_threads(nth) private(col, tid)
+       allocate(col(kernel_size * num_positions))
+       tid = omp_get_thread_num() + 1
+       !$omp do schedule(static)
+       do s = 1, size(upstream_grad, dim=2)
+          call conv_gather(this%left_operand%val, col, table, s, &
+               kernel_size, num_positions)
+          call gemm('N', 'N', kernel_size, num_filters, num_positions, &
+               col, kernel_size, &
+               upstream_grad(1:num_positions*num_filters, s), num_positions, &
+               1.0_real32, local_acc(:,tid), kernel_size)
+       end do
+       !$omp end do
+       deallocate(col)
+       !$omp end parallel
+       do tid = 1, nth
+          output = output + local_acc(:,tid)
+       end do
+       deallocate(local_acc)
+#endif
+    end if
+    deallocate(table)
+  end subroutine get_partial_conv_kernel_val_sum
+!############################################################################---
+
+!###############################################################################
+  pure subroutine conv_unpack(this, nd, in_dims, k_dims, out_dims, stride, &
+       dilation, num_channels, num_filters, kernel_volume, kernel_size, &
+       num_positions)
+    !! Read the geometry of a convolution node back from its metadata.
+    class(array_type), intent(in) :: this
+    integer, intent(out) :: nd
+    integer, dimension(3), intent(out) :: in_dims, k_dims, out_dims
+    integer, dimension(3), intent(out) :: stride, dilation
+    integer, intent(out) :: num_channels, num_filters, kernel_volume
+    integer, intent(out) :: kernel_size, num_positions
+    integer :: d
+
+    nd = this%indices(3)
+    num_channels = this%indices(1)
+    num_filters = this%indices(2)
+    in_dims = 1
+    k_dims = 1
+    out_dims = 1
+    stride = 1
+    dilation = 1
+    do d = 1, nd
+       in_dims(d) = this%left_operand%shape(d)
+       out_dims(d) = this%shape(d)
+       k_dims(d) = this%adj_ja(d,3)
+       stride(d) = this%adj_ja(d,1)
+       dilation(d) = this%adj_ja(d,2)
+    end do
+    kernel_volume = product(k_dims(1:nd))
+    kernel_size = num_channels * kernel_volume
+    num_positions = product(out_dims(1:nd))
+  end subroutine conv_unpack
+!############################################################################---
 
 end submodule athena__diffstruc_extd_submodule_conv

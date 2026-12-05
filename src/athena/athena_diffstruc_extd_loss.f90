@@ -22,23 +22,21 @@ contains
        output%val = gamma * (abs(delta%val) - 0.5_real32 * gamma)
     end where
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_huber
     output%get_partial_left_val => get_partial_huber_val
     if(delta%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = delta%is_forward
-       output%operation = 'huber'
-       output%left_operand => delta
-       output%owns_left_operand = delta%is_temporary
+       call set_operation(output, 'huber')
+       output%left_operand => canonical(delta)
     end if
-    allocate(b_array)
+    b_array => delta%create_result([1, 1])
     b_array%is_sample_dependent = .false.
     b_array%is_scalar = .true.
     b_array%requires_grad = .false.
-    call b_array%allocate(array_shape=[1, 1])
     b_array%val(1,1) = gamma
-    output%right_operand => b_array
-    output%owns_right_operand = .true.
+    output%right_operand => canonical(b_array)
 
   end function huber_array
 !-------------------------------------------------------------------------------
@@ -57,7 +55,7 @@ contains
          abs(this%left_operand) .le. this%right_operand%val(1,1) &
     )
 
-    call output%assign_and_deallocate_source(ptr)
+    call output%assign_replacing_history(ptr)
   end function get_partial_huber
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_huber_val(this, upstream_grad, output)

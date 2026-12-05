@@ -38,6 +38,8 @@ module athena__avgpool1d_layer
      !! Set hyperparameters for 1D average pooling layer
      procedure, pass(this) :: read => read_avgpool1d
      !! Read 1D average pooling layer from file
+     procedure, pass(this) :: build_from_onnx => build_from_onnx_avgpool1d
+     !! Build 1D average pooling layer from ONNX node
 
      procedure, pass(this) :: forward => forward_avgpool1d
      !! Forward propagation derived type handler
@@ -434,7 +436,7 @@ contains
     implicit none
 
     ! Arguments
-    class(avgpool1d_layer_type), intent(inout) :: this
+    class(avgpool1d_layer_type), intent(inout), target :: this
     !! Instance of the 1D average pooling layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -452,7 +454,7 @@ contains
     case default
        ptr => avgpool1d(input(1,1), this%pool(1), this%strd(1))
     end select
-    call this%output(1,1)%assign_and_deallocate_source(ptr)
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_avgpool1d

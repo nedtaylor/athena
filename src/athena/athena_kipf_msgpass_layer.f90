@@ -363,7 +363,6 @@ contains
        call this%params(t)%set_requires_grad(.true.)
        this%params(t)%is_sample_dependent = .false.
        this%params(t)%is_temporary = .false.
-       this%params(t)%fix_pointer = .true.
     end do
 
 
@@ -420,7 +419,7 @@ contains
          this%num_time_steps + 1
     write(unit,fmt) this%num_vertex_features
 
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -557,7 +556,7 @@ contains
     if(num_time_steps.gt.0 .and. num_time_steps.ne.size(num_vertex_features,1)-1)then
        write(err_msg,'("NUM_TIME_STEPS = ",I0," does not match length of "// &
             &"NUM_VERTEX_FEATURES = ",I0)') num_time_steps, &
-            size(num_vertex_features,1)-1
+       size(num_vertex_features,1)-1
        call stop_program(err_msg)
        return
     end if
@@ -798,7 +797,7 @@ contains
          '        "attribute": [{"name": "axis", "i": "0", "type": "INT"}]'
     character(len=*), parameter :: onnx_transpose_10_attr = &
          '        "attribute": [{"name": "perm", "ints": ["1", "0"], ' // &
-         '"type": "INTS"}]'
+              '"type": "INTS"}]'
     character(len=*), parameter :: onnx_cast_float_attr = &
          '        "attribute": [{"name": "to", "i": "1", "type": "INT"}]'
 
@@ -949,10 +948,14 @@ contains
           !      this%message(t,s), this%params(t), this%graph(s)%adj_ia &
           ! )
           ptr3 => matmul( this%params(t), ptr2 )
-          ptr1 => this%activation%apply( ptr3 )
+          if(this%activation%is_none)then
+             ptr1 => ptr3
+          else
+             ptr1 => this%activation%apply( ptr3 )
+          end if
        end do
        call this%output(1,s)%zero_grad()
-       call this%output(1,s)%assign_and_deallocate_source(ptr1)
+       call this%output(1,s)%assign_replacing_history(ptr1)
        this%output(1,s)%is_temporary = .false.
     end do
 

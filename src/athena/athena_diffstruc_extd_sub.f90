@@ -7,6 +7,31 @@ submodule (athena__diffstruc_extd) athena__diffstruc_extd_submodule
 contains
 
 !###############################################################################
+  module subroutine release_data(data)
+    !! Release context records owned by the data.
+    class(*), allocatable, dimension(:,:), intent(inout) :: data
+    integer :: i, j
+
+    select type(data)
+    class is(array_type)
+       do j = 1, size(data,2)
+          do i = 1, size(data,1)
+             if(data(i,j)%allocated) then
+                call data(i,j)%deallocate(recycle=.true.)
+             end if
+          end do
+       end do
+    end select
+    deallocate(data)
+  end subroutine release_data
+!###############################################################################
+
+
+!##############################################################################!
+! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
+!##############################################################################!
+
+!###############################################################################
   module function add_array_ptr(a, idx1, idx2) result(c)
     !! Add two autodiff arrays
     implicit none
@@ -66,7 +91,7 @@ contains
     type(array_type), pointer :: output
 
     ! Local variables
-    integer :: i, j, k, s, idx, itmp1
+    integer :: i, j, k, s, idx, itmp1, nth
     integer :: num_elements_pre, num_elements_post, num_dims
     logical :: dim_act_on_shape_
 
@@ -99,32 +124,53 @@ contains
        end do
 
        itmp1 = num_elements_pre * input%shape(dim)
-       do s = 1, size(input%val, 2)
-          do k = 1, num_elements_post
-             do j = 1, bias%shape(1)
-                idx = (j - 1) * num_elements_pre + (k - 1) * itmp1
-                do i = 1, num_elements_pre
-                   output%val(idx + i, s) = input%val(idx + i, s) + bias%val(j,1)
+       nth = 1
+#ifdef _OPENMP
+       nth = get_num_threads(context_of(input))
+       if(nth <= 0) nth = 1
+#endif
+       if(num_elements_pre == 1 .and. num_elements_post == 1 .and. &
+            bias%shape(1) == size(input%val, 1))then
+          ! Dense bias over the leading dimension: one contiguous vector add
+          ! per sample instead of one scalar slice assignment per element.
+          !$omp parallel do schedule(static) num_threads(nth) &
+          !$omp if(nth > 1 .and. size(input%val, 2) > 1)
+          do s = 1, size(input%val, 2)
+             output%val(:, s) = input%val(:, s) + bias%val(:, 1)
+          end do
+          !$omp end parallel do
+       else
+          !$omp parallel do schedule(static) private(k, j, idx) num_threads(nth) &
+          !$omp if(nth > 1 .and. size(input%val, 2) > 1)
+          do s = 1, size(input%val, 2)
+             do k = 1, num_elements_post
+                do j = 1, bias%shape(1)
+                   idx = (j - 1) * num_elements_pre + (k - 1) * itmp1
+                   output%val(idx+1:idx+num_elements_pre, s) = &
+                        input%val(idx+1:idx+num_elements_pre, s) + bias%val(j,1)
                 end do
              end do
           end do
-       end do
+          !$omp end parallel do
+       end if
        output%indices(2) = 1
     else
        call stop_program("add_bias: dim_act_on_shape=.false. not implemented yet")
        output%indices(2) = 0
     end if
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_add
     output%get_partial_right => get_partial_add_bias
     output%get_partial_left_val => get_partial_add_val
     output%get_partial_right_val => get_partial_add_bias_val
+    output%get_partial_right_val_sum => get_partial_add_bias_val_sum
     if(input%requires_grad .or. bias%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward .or. bias%is_forward
-       output%operation = 'add_bias'
-       output%left_operand => input
-       output%right_operand => bias
+       call set_operation(output, 'add_bias')
+       output%left_operand => canonical(input)
+       output%right_operand => canonical(bias)
     end if
 
   end function add_bias
@@ -174,24 +220,39 @@ contains
   end function get_partial_add_bias
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_add_bias_val(this, upstream_grad, output)
+    !! Gradient with respect to the bias for one buffered call.
+    !!
+    !! Every column is defined: the reduced result goes to column one and the
+    !! rest are zeroed, so a caller that sums the columns gets the exact value
+    !! even when the scratch buffer was reused.
     implicit none
-
-    ! Arguments
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    integer :: i, j, k, s, idx, itmp1
+    output = 0.0_real32
+    call get_partial_add_bias_val_sum(this, upstream_grad, output(:,1))
+  end subroutine get_partial_add_bias_val
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_add_bias_val_sum(this, upstream_grad, output)
+    !! Sum-reduced bias gradient, written straight into the accumulator.
+    implicit none
+
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:), intent(out) :: output
+
+    integer :: j, k, s, idx, itmp1
     integer :: num_elements_pre, num_elements_post, num_dims
 
     num_dims = size(this%left_operand%shape)
     num_elements_pre = 1
     num_elements_post = 1
-    do i = 1, num_dims
-       if(i .lt. this%indices(1))then
-          num_elements_pre = num_elements_pre * this%left_operand%shape(i)
-       elseif(i .gt. this%indices(1))then
-          num_elements_post = num_elements_post * this%left_operand%shape(i)
+    do j = 1, num_dims
+       if(j .lt. this%indices(1))then
+          num_elements_pre = num_elements_pre * this%left_operand%shape(j)
+       elseif(j .gt. this%indices(1))then
+          num_elements_post = num_elements_post * this%left_operand%shape(j)
        end if
     end do
 
@@ -201,14 +262,12 @@ contains
        do k = 1, num_elements_post
           do j = 1, this%right_operand%shape(1)
              idx = (j - 1) * num_elements_pre + (k - 1) * itmp1
-             do i = 1, num_elements_pre
-                output(j,1) = output(j,1) + upstream_grad(idx + i, s)
-             end do
+             output(j) = output(j) + &
+                  sum(upstream_grad(idx+1:idx+num_elements_pre, s))
           end do
        end do
     end do
-
-  end subroutine get_partial_add_bias_val
+  end subroutine get_partial_add_bias_val_sum
 !###############################################################################
 
 
@@ -233,23 +292,22 @@ contains
        output%val = input%val
     end where
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_piecewise
     output%get_partial_left_val => get_partial_piecewise_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'piecewise'
-       output%left_operand => input
-       output%owns_left_operand = input%is_temporary
+       call set_operation(output, 'piecewise')
+       output%left_operand => canonical(input)
     end if
-    allocate(b_array)
+    b_array => input%create_result([2, 1])
     b_array%is_sample_dependent = .false.
+    b_array%is_scalar = .false.
     b_array%requires_grad = .false.
-    call b_array%allocate(array_shape=[2, 1])
     b_array%val(1,1) = gradient
     b_array%val(2,1) = limit
-    output%right_operand => b_array
-    output%owns_right_operand = .true.
+    output%right_operand => canonical(b_array)
 
   end function piecewise_array
 !-------------------------------------------------------------------------------
@@ -263,12 +321,12 @@ contains
     type(array_type), pointer :: ptr
 
     ptr => merge( &
-         upstream_grad, &
          upstream_grad * this%right_operand%val(1,1), &
-         this%left_operand%val.le.-this%right_operand%val(2,1) .or. &
-         this%left_operand%val.ge.this%right_operand%val(2,1) &
+         upstream_grad, &
+         this%left_operand%val.lt.-this%right_operand%val(2,1) .or. &
+         this%left_operand%val.gt.this%right_operand%val(2,1) &
     )
-    call output%assign_and_deallocate_source(ptr)
+    call output%assign_replacing_history(ptr)
 
   end function get_partial_piecewise
 !-------------------------------------------------------------------------------
@@ -279,12 +337,12 @@ contains
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
-    where(this%left_operand%val.le.this%right_operand%val(2,1) .or. &
-         this%left_operand%val.ge.-this%right_operand%val(2,1) &
+    where(this%left_operand%val.lt.-this%right_operand%val(2,1) .or. &
+         this%left_operand%val.gt.this%right_operand%val(2,1) &
     )
-       output = upstream_grad
-    elsewhere
        output = upstream_grad * this%right_operand%val(1,1)
+    elsewhere
+       output = upstream_grad
     end where
 
   end subroutine get_partial_piecewise_val
@@ -317,15 +375,15 @@ contains
     allocate(output%indices(1))
     output%indices(1) = dim
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_softmax
     output%get_partial_left_val => get_partial_softmax_val
     output%get_partial_left_val_sum => get_partial_softmax_val_sum
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'softmax'
-       output%left_operand => input
-       output%owns_left_operand = input%is_temporary
+       call set_operation(output, 'softmax')
+       output%left_operand => canonical(input)
     end if
 
   end function softmax_array
@@ -348,7 +406,7 @@ contains
     ! ptr => this * upstream_grad
     ! ptr => ptr - this * sum(ptr, dim=dim)
     ptr => softmax_reverse_array(this, upstream_grad, this%indices(1))
-    call output%assign_and_deallocate_source(ptr)
+    call output%assign_replacing_history(ptr)
 
   end function get_partial_softmax
 !-------------------------------------------------------------------------------
@@ -378,43 +436,98 @@ contains
     end if
   end subroutine get_partial_softmax_val
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_softmax_val_sum(this, upstream_grad, output)
+  subroutine get_partial_softmax_val_sum(this, upstream_grad, output)
     !! Get partial derivative of softmax activation (in-place version, summed over samples)
     implicit none
     class(array_type), intent(in) :: this
     real(real32), dimension(:,:), intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
-    integer :: s, i, nfeat, nsamp
+    integer :: s, i, ib, iend, nfeat, nsamp, nth
     real(real32) :: dot
+    real(real32), dimension(:), allocatable :: dots
 
     output = 0.0_real32
-    if(this%indices(1) .eq. 1)then
-       nsamp = size(this%val,1)
-       nfeat = size(this%val,2)
-       do s = 1, nsamp
-          ! compute g·y
-          dot = 0.0_real32
-          do i = 1, nfeat
-             dot = dot + upstream_grad(s,i) * this%val(s,i)
+    nth = effective_threads(this)
+    if(nth <= 1)then
+       if(this%indices(1) .eq. 1)then
+          nsamp = size(this%val,1)
+          nfeat = size(this%val,2)
+          do s = 1, nsamp
+             ! compute g·y
+             dot = 0.0_real32
+             do i = 1, nfeat
+                dot = dot + upstream_grad(s,i) * this%val(s,i)
+             end do
+             ! accumulate reduced gradient
+             do concurrent( i = 1 : nfeat )
+                output(i) = output(i) + this%val(s,i) * (upstream_grad(s,i) - dot)
+             end do
           end do
-          ! accumulate reduced gradient
-          do concurrent( i = 1 : nfeat )
-             output(i) = output(i) + this%val(s,i) * (upstream_grad(s,i) - dot)
+       else
+          nsamp = size(this%val,2)
+          nfeat = size(this%val,1)
+          do s = 1, nsamp
+             dot = 0.0_real32
+             do i = 1, nfeat
+                dot = dot + upstream_grad(i,s) * this%val(i,s)
+             end do
+             do concurrent( i = 1 : nfeat )
+                output(i) = output(i) + this%val(i,s) * (upstream_grad(i,s) - dot)
+             end do
           end do
-       end do
+       end if
     else
-       nsamp = size(this%val,2)
-       nfeat = size(this%val,1)
+       if(this%indices(1) .eq. 1)then
+          nsamp = size(this%val,1)
+          nfeat = size(this%val,2)
+       else
+          nsamp = size(this%val,2)
+          nfeat = size(this%val,1)
+       end if
+       allocate(dots(nsamp))
+
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nsamp > 1) private(dot)
        do s = 1, nsamp
           dot = 0.0_real32
-          do i = 1, nfeat
-             dot = dot + upstream_grad(i,s) * this%val(i,s)
-          end do
-          do concurrent( i = 1 : nfeat )
-             output(i) = output(i) + this%val(i,s) * (upstream_grad(i,s) - dot)
-          end do
+          if(this%indices(1) .eq. 1)then
+             do i = 1, nfeat
+                dot = dot + upstream_grad(s,i) * this%val(s,i)
+             end do
+          else
+             do i = 1, nfeat
+                dot = dot + upstream_grad(i,s) * this%val(i,s)
+             end do
+          end if
+          dots(s) = dot
        end do
+       !$omp end parallel do
+
+       ! Each feature accumulates samples in ascending order; blocks keep the
+       ! inner element run contiguous.
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(nfeat > 1) private(ib, iend, s, i)
+       do ib = 1, nfeat, 128
+          iend = min(nfeat, ib + 127)
+          if(this%indices(1) .eq. 1)then
+             do s = 1, nsamp
+                do i = ib, iend
+                   output(i) = output(i) + this%val(s,i) * &
+                        (upstream_grad(s,i) - dots(s))
+                end do
+             end do
+          else
+             do s = 1, nsamp
+                do i = ib, iend
+                   output(i) = output(i) + this%val(i,s) * &
+                        (upstream_grad(i,s) - dots(s))
+                end do
+             end do
+          end if
+       end do
+       !$omp end parallel do
+       deallocate(dots)
     end if
   end subroutine get_partial_softmax_val_sum
 !###############################################################################
@@ -434,23 +547,21 @@ contains
     output => input%create_result()
     output%val = input%val * (1._real32 / (1._real32 + exp(-beta * input%val)))
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_swish
     output%get_partial_left_val => get_partial_swish_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'swish'
-       output%left_operand => input
-       output%owns_left_operand = input%is_temporary
+       call set_operation(output, 'swish')
+       output%left_operand => canonical(input)
     end if
-    allocate(b_array)
+    b_array => input%create_result([1, 1])
     b_array%is_sample_dependent = .false.
     b_array%is_scalar = .true.
     b_array%requires_grad = .false.
-    call b_array%allocate(array_shape=[1, 1])
     b_array%val(1,1) = beta
-    output%right_operand => b_array
-    output%owns_right_operand = .true.
+    output%right_operand => canonical(b_array)
 
   end function swish_array
 !-------------------------------------------------------------------------------
@@ -471,7 +582,7 @@ contains
          exp_term + 1._real32 &
     ) / ( ( exp_term + 1._real32 )**2._real32 )
 
-    call output%assign_and_deallocate_source(ptr)
+    call output%assign_replacing_history(ptr)
   end function get_partial_swish
 !-------------------------------------------------------------------------------
   pure subroutine get_partial_swish_val(this, upstream_grad, output)
@@ -490,6 +601,77 @@ contains
     ) / ( ( exp_term + 1._real32 )**2._real32 )
 
   end subroutine get_partial_swish_val
+!###############################################################################
+
+
+!###############################################################################
+  module function softplus_array(input) result(output)
+    !! Softplus activation function using a numerically stable formulation
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in), target :: input
+    !! Input tensor
+    type(array_type), pointer :: output
+    !! Softplus output tensor
+
+    ! Local variables
+    integer :: i, s
+    !! Element and sample indices
+    real(real32) :: x
+    !! Current input value
+
+    output => input%create_result()
+    do concurrent(s = 1:size(input%val,2), i = 1:size(input%val,1))
+       x = input%val(i,s)
+       output%val(i,s) = max(x,0.0_real32) + log(1.0_real32 + exp(-abs(x)))
+    end do
+
+    output%value_partial_ok = .true.
+    output%get_partial_left => get_partial_softplus
+    output%get_partial_left_val => get_partial_softplus_val
+    if(input%requires_grad)then
+       output%requires_grad = .true.
+       output%is_forward = input%is_forward
+       call set_operation(output, 'softplus')
+       output%left_operand => canonical(input)
+    end if
+
+  end function softplus_array
+!-------------------------------------------------------------------------------
+  function get_partial_softplus(this, upstream_grad) result(output)
+    !! Get partial derivative of softplus activation
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(inout) :: this
+    !! Forward result node
+    type(array_type), intent(in) :: upstream_grad
+    !! Upstream gradient
+    type(array_type) :: output
+    !! Gradient output
+
+    call output%allocate(array_shape=shape(this%left_operand%val))
+    call get_partial_softplus_val(this, upstream_grad%val, output%val)
+
+  end function get_partial_softplus
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_softplus_val(this, upstream_grad, output)
+    !! Get partial derivative of softplus activation (in-place version)
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in) :: this
+    !! Forward result node
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    !! Upstream gradient
+    real(real32), dimension(:,:), intent(out) :: output
+    !! Gradient output
+
+    output = upstream_grad * 0.5_real32 * &
+         (1.0_real32 + tanh(0.5_real32*this%left_operand%val))
+
+  end subroutine get_partial_softplus_val
 !###############################################################################
 
 
@@ -522,6 +704,7 @@ contains
     output%val = temp_val
     output%indices = [dim]
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_softmax_reverse_left
     output%get_partial_left_val => get_partial_softmax_reverse_left_val
     output%get_partial_right => get_partial_softmax_reverse_right
@@ -529,11 +712,9 @@ contains
     if(softmax%requires_grad .or. gradient%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = softmax%is_forward .or. gradient%is_forward
-       output%operation = 'softmax_reverse'
-       output%left_operand => softmax
-       output%right_operand => gradient
-       output%owns_left_operand = softmax%is_temporary
-       output%owns_right_operand = gradient%is_temporary
+       call set_operation(output, 'softmax_reverse')
+       output%left_operand => canonical(softmax)
+       output%right_operand => canonical(gradient)
     end if
 
   end function softmax_reverse_array
@@ -552,7 +733,7 @@ contains
     sum_yu => sum(this%left_operand * upstream_grad, dim=this%indices(1))
 
     ptr => upstream_grad * (this%right_operand - sum_yg) - this%right_operand * sum_yu
-    call output%assign_and_deallocate_source(ptr)
+    call output%assign_replacing_history(ptr)
 
   end function get_partial_softmax_reverse_left
 !-------------------------------------------------------------------------------
@@ -569,7 +750,7 @@ contains
          upstream_grad - &
          sum(this%left_operand * upstream_grad, dim=this%indices(1)) &
     ) * this%left_operand
-    call output%assign_and_deallocate_source(ptr)
+    call output%assign_replacing_history(ptr)
 
   end function get_partial_softmax_reverse_right
 !-------------------------------------------------------------------------------

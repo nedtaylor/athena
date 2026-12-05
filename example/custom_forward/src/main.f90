@@ -76,7 +76,7 @@ program custom_train_example
   do i = 1, num_epochs
      output => network%forward_eval(x)
      loss => loss_method%compute(output, y)
-     call loss%grad_reverse(reset_graph=.true.)
+     call loss%grad_reverse()
      call network%update()
      if(mod(i,10) .eq. 0) write(*,'("epoch ",I4,":",2(3X,F8.6))') i, output(1,1)%val
      if(all(abs(output(1,1)%val - y(1,1)%val) .lt. 1.E-5_real32)) exit

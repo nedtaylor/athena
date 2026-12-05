@@ -38,13 +38,14 @@ contains
     output%adj_ja(1,1) = pool_size
     output%adj_ja(1,2) = stride
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_avgpool1d
     output%get_partial_left_val => get_partial_avgpool1d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'avgpool'
-       output%left_operand => input
+       call set_operation(output, 'avgpool')
+       output%left_operand => canonical(input)
     end if
 
   end function avgpool1d
@@ -165,13 +166,14 @@ contains
     output%adj_ja(:,1) = pool_size
     output%adj_ja(:,2) = stride
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_avgpool2d
     output%get_partial_left_val => get_partial_avgpool2d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'avgpool'
-       output%left_operand => input
+       call set_operation(output, 'avgpool')
+       output%left_operand => canonical(input)
     end if
 
   end function avgpool2d
@@ -315,13 +317,14 @@ contains
     output%adj_ja(:,1) = pool_size
     output%adj_ja(:,2) = stride
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_avgpool3d
     output%get_partial_left_val => get_partial_avgpool3d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'avgpool3d'
-       output%left_operand => input
+       call set_operation(output, 'avgpool3d')
+       output%left_operand => canonical(input)
     end if
 
   end function avgpool3d
@@ -444,13 +447,14 @@ contains
     output%adj_ja(1,1) = pool_size
     output%adj_ja(1,2) = stride
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_maxpool1d
     output%get_partial_left_val => get_partial_maxpool1d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'maxpool'
-       output%left_operand => input
+       call set_operation(output, 'maxpool')
+       output%left_operand => canonical(input)
     end if
 
   end function maxpool1d
@@ -534,7 +538,7 @@ contains
     type(array_type), pointer :: output
 
     ! Local variables
-    integer :: i, j, m, s, i_step, j_step
+    integer :: i, j, m, s, i_step, j_step, nth
     integer :: base_idx, stride_idx, idx, input_h
     real(real32) :: pool_max, val_tmp
     integer :: channel_size_in, channel_size_out
@@ -552,45 +556,79 @@ contains
     channel_size_in = input_h * input%shape(2)
     channel_size_out = output_shape(1) * output_shape(2)
 
-    do concurrent(&
-         s = 1:output_shape(4), &
-         m = 1:output_shape(3), &
-         j = 1:output_shape(2), &
-         i = 1:output_shape(1))
+    nth = effective_threads(input)
+    if(nth <= 1)then
+       do concurrent(&
+            s = 1:output_shape(4), &
+            m = 1:output_shape(3), &
+            j = 1:output_shape(2), &
+            i = 1:output_shape(1))
 
-       ! Compute indices once per output position
-       base_idx = (i-1)*stride(1) + ((j-1)*stride(2)) * input_h + &
-            (m-1) * channel_size_in
-       idx = i + (j - 1) * output_shape(1) + (m - 1) * channel_size_out
+          base_idx = (i-1)*stride(1) + ((j-1)*stride(2)) * input_h + &
+               (m-1) * channel_size_in
+          idx = i + (j - 1) * output_shape(1) + &
+               (m - 1) * channel_size_out
 
-       ! Find max value - initialise with first element for better performance
-       stride_idx = base_idx + 1
-       pool_max = input%val(stride_idx, s)
+          stride_idx = base_idx + 1
+          pool_max = input%val(stride_idx, s)
 
-       ! Continue with remaining elements
-       do j_step = 0, pool_size(2)-1
-          do i_step = 0, pool_size(1)-1
-             if(i_step .eq. 0 .and. j_step .eq. 0) cycle  ! Already processed
-             stride_idx = base_idx + i_step + j_step * input_h + 1
-             if(input%val(stride_idx, s) .gt. pool_max) &
-                  pool_max = input%val(stride_idx, s)
+          do j_step = 0, pool_size(2)-1
+             do i_step = 0, pool_size(1)-1
+                if(i_step .eq. 0 .and. j_step .eq. 0) cycle
+                stride_idx = base_idx + i_step + j_step * input_h + 1
+                if(input%val(stride_idx, s) .gt. pool_max) &
+                     pool_max = input%val(stride_idx, s)
+             end do
+          end do
+
+          output%val(idx, s) = pool_max
+       end do
+    else
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(output_shape(4) > 1) &
+       !$omp private(m, j, i, i_step, j_step, base_idx, stride_idx, idx, pool_max)
+       do s = 1, output_shape(4)
+          do m = 1, output_shape(3)
+             do j = 1, output_shape(2)
+                do i = 1, output_shape(1)
+
+                   base_idx = (i-1)*stride(1) + ((j-1)*stride(2)) * input_h + &
+                        (m-1) * channel_size_in
+                   idx = i + (j - 1) * output_shape(1) + &
+                        (m - 1) * channel_size_out
+
+                   stride_idx = base_idx + 1
+                   pool_max = input%val(stride_idx, s)
+
+                   do j_step = 0, pool_size(2)-1
+                      do i_step = 0, pool_size(1)-1
+                         if(i_step .eq. 0 .and. j_step .eq. 0) cycle
+                         stride_idx = base_idx + i_step + j_step * input_h + 1
+                         if(input%val(stride_idx, s) .gt. pool_max) &
+                              pool_max = input%val(stride_idx, s)
+                      end do
+                   end do
+
+                   output%val(idx, s) = pool_max
+                end do
+             end do
           end do
        end do
-
-       output%val(idx, s) = pool_max
-    end do
+       !$omp end parallel do
+    end if
 
     allocate(output%adj_ja(2,2))
     output%adj_ja(:,1) = pool_size
     output%adj_ja(:,2) = stride
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_maxpool2d
     output%get_partial_left_val => get_partial_maxpool2d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'maxpool'
-       output%left_operand => input
+       call set_operation(output, 'maxpool')
+       output%left_operand => canonical(input)
     end if
 
   end function maxpool2d
@@ -611,7 +649,7 @@ contains
 
   end function get_partial_maxpool2d
 !-------------------------------------------------------------------------------
-  pure subroutine get_partial_maxpool2d_val(this, upstream_grad, output)
+  subroutine get_partial_maxpool2d_val(this, upstream_grad, output)
     implicit none
 
     ! Arguments
@@ -620,7 +658,7 @@ contains
     real(real32), dimension(:,:), intent(out) :: output
 
     ! Local variables
-    integer :: i, j, m, s
+    integer :: i, j, m, s, nth
     integer :: i_step, j_step
     integer :: base_idx, in_idx, out_idx, max_idx, input_h
     real(real32) :: pool_max, val_tmp, grad_val
@@ -638,37 +676,75 @@ contains
 
     output = 0._real32
 
-    ! Parallelised over batch and spatial/channel dimensions
-    do concurrent(s = 1:input_shape(4), m = 1:this%shape(3), &
-         j = 1:this%shape(2), i = 1:this%shape(1))
+    nth = effective_threads(this)
+    if(nth <= 1)then
+       ! Parallelised over batch and spatial/channel dimensions
+       do concurrent(s = 1:input_shape(4), m = 1:this%shape(3), &
+            j = 1:this%shape(2), i = 1:this%shape(1))
 
-       ! Compute indices once
-       base_idx = (i-1) * stride(1) + ((j-1) * stride(2)) * input_h + &
-            (m-1) * channel_size_in
-       out_idx = i + (j-1) * this%shape(1) + (m-1) * channel_size_out
-       grad_val = upstream_grad(out_idx, s)
+          base_idx = (i-1) * stride(1) + ((j-1) * stride(2)) * input_h + &
+               (m-1) * channel_size_in
+          out_idx = i + (j-1) * this%shape(1) + (m-1) * channel_size_out
+          grad_val = upstream_grad(out_idx, s)
 
-       ! Find max value location - initialise with first element
-       max_idx = base_idx + 1
-       pool_max = this%left_operand%val(max_idx, s)
+          max_idx = base_idx + 1
+          pool_max = this%left_operand%val(max_idx, s)
 
-       ! Search remaining elements for max
-       do j_step = 0, pool_size(2) - 1
-          do i_step = 0, pool_size(1) - 1
-             if(i_step .eq. 0 .and. j_step .eq. 0) cycle  ! Already processed
-             in_idx = base_idx + i_step + j_step * input_h + 1
-             val_tmp = this%left_operand%val(in_idx, s)
+          do j_step = 0, pool_size(2) - 1
+             do i_step = 0, pool_size(1) - 1
+                if(i_step .eq. 0 .and. j_step .eq. 0) cycle
+                in_idx = base_idx + i_step + j_step * input_h + 1
+                val_tmp = this%left_operand%val(in_idx, s)
 
-             if(val_tmp .gt. pool_max)then
-                pool_max = val_tmp
-                max_idx = in_idx
-             end if
+                if(val_tmp .gt. pool_max)then
+                   pool_max = val_tmp
+                   max_idx = in_idx
+                end if
+             end do
+          end do
+
+          output(max_idx, s) = output(max_idx, s) + grad_val
+       end do
+    else
+       !$omp parallel do schedule(static) num_threads(nth) &
+       !$omp if(input_shape(4) > 1) &
+       !$omp private(m, j, i, i_step, j_step, base_idx, in_idx, out_idx, &
+       !$omp max_idx, pool_max, val_tmp, grad_val)
+       do s = 1, input_shape(4)
+          do m = 1, this%shape(3)
+             do j = 1, this%shape(2)
+                do i = 1, this%shape(1)
+
+                   base_idx = (i-1) * stride(1) + &
+                        ((j-1) * stride(2)) * input_h + &
+                        (m-1) * channel_size_in
+                   out_idx = i + (j-1) * this%shape(1) + &
+                        (m-1) * channel_size_out
+                   grad_val = upstream_grad(out_idx, s)
+
+                   max_idx = base_idx + 1
+                   pool_max = this%left_operand%val(max_idx, s)
+
+                   do j_step = 0, pool_size(2) - 1
+                      do i_step = 0, pool_size(1) - 1
+                         if(i_step .eq. 0 .and. j_step .eq. 0) cycle
+                         in_idx = base_idx + i_step + j_step * input_h + 1
+                         val_tmp = this%left_operand%val(in_idx, s)
+
+                         if(val_tmp .gt. pool_max)then
+                            pool_max = val_tmp
+                            max_idx = in_idx
+                         end if
+                      end do
+                   end do
+
+                   output(max_idx, s) = output(max_idx, s) + grad_val
+                end do
+             end do
           end do
        end do
-
-       ! Assign gradient to max location
-       output(max_idx, s) = output(max_idx, s) + grad_val
-    end do
+       !$omp end parallel do
+    end if
 
   end subroutine get_partial_maxpool2d_val
 !###############################################################################
@@ -752,13 +828,14 @@ contains
     output%adj_ja(:,1) = pool_size
     output%adj_ja(:,2) = stride
 
+    output%value_partial_ok = .true.
     output%get_partial_left => get_partial_maxpool3d
     output%get_partial_left_val => get_partial_maxpool3d_val
     if(input%requires_grad)then
        output%requires_grad = .true.
        output%is_forward = input%is_forward
-       output%operation = 'maxpool3d'
-       output%left_operand => input
+       call set_operation(output, 'maxpool3d')
+       output%left_operand => canonical(input)
     end if
 
   end function maxpool3d

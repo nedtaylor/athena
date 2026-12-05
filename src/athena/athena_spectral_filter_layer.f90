@@ -60,8 +60,6 @@ module athena__spectral_filter_layer
      !! Fixed forward DCT basis Phi [num_modes x num_inputs]
      type(array_type) :: inverse_basis
      !! Fixed inverse DCT basis Phi_inv [num_outputs x num_modes]
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values
    contains
      procedure, pass(this) :: get_num_params => get_num_params_spectral_filter
      procedure, pass(this) :: set_hyperparams => set_hyperparams_spectral_filter
@@ -108,9 +106,7 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
-    if(this%forward_basis%allocated) call this%forward_basis%deallocate()
-    if(this%inverse_basis%allocated) call this%inverse_basis%deallocate()
+    ! array_type components are non-owning handles; do not release them here.
 
   end subroutine finalise_spectral_filter
 !###############################################################################
@@ -167,16 +163,18 @@ contains
     !! Constructed spectral filter layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Effective verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Effective bias flag
     class(base_actv_type), allocatable :: activation_
     !! Materialised activation object
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Materialised kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
     if(present(activation))then
@@ -242,7 +240,7 @@ contains
     !! Buffer for default initialiser lookup
 
     this%name = "spectral_filter"
-    this%type = "spfl"
+    this%type = "nop"
     this%input_rank = 1
     this%output_rank = 1
     this%use_bias = use_bias
@@ -322,8 +320,9 @@ contains
     ! params(2): W    local bypass weights    [num_outputs x num_inputs]
     ! params(3): b    bias                    [num_outputs]  (optional)
     !---------------------------------------------------------------------------
-    allocate(this%weight_shape(2,1))
-    this%weight_shape(:,1) = [ this%num_outputs, this%num_inputs ]
+    allocate(this%weight_shape(2,2))
+    this%weight_shape(:,1) = [ this%num_modes, 1 ]
+    this%weight_shape(:,2) = [ this%num_outputs, this%num_inputs ]
 
     if(this%use_bias)then
        this%bias_shape = [ this%num_outputs ]
@@ -335,14 +334,12 @@ contains
     ! w_s: spectral filter weights (1D, one per mode)
     call this%params(1)%allocate([this%num_modes, 1])
     call this%params(1)%set_requires_grad(.true.)
-    this%params(1)%fix_pointer = .true.
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
 
     ! W: local bypass weights
     call this%params(2)%allocate([this%num_outputs, this%num_inputs, 1])
     call this%params(2)%set_requires_grad(.true.)
-    this%params(2)%fix_pointer = .true.
     this%params(2)%is_sample_dependent = .false.
     this%params(2)%is_temporary = .false.
 
@@ -351,7 +348,6 @@ contains
        num_inputs = this%num_inputs + 1
        call this%params(3)%allocate([this%bias_shape, 1])
        call this%params(3)%set_requires_grad(.true.)
-       this%params(3)%fix_pointer = .true.
        this%params(3)%is_sample_dependent = .false.
        this%params(3)%is_temporary = .false.
     end if
@@ -381,12 +377,10 @@ contains
     ! Build fixed forward DCT basis Phi [num_modes x num_inputs]
     !   Phi(k,j) = cos( pi * (k-1) * (j - 0.5) / n_in )
     !---------------------------------------------------------------------------
-    if(this%forward_basis%allocated) call this%forward_basis%deallocate()
     call this%forward_basis%allocate( &
          [this%num_modes, this%num_inputs, 1])
     this%forward_basis%is_sample_dependent = .false.
     this%forward_basis%requires_grad = .false.
-    this%forward_basis%fix_pointer = .true.
     this%forward_basis%is_temporary = .false.
 
     do j = 1, this%num_inputs
@@ -405,12 +399,10 @@ contains
     ! Build fixed inverse DCT basis Phi_inv [num_outputs x num_modes]
     !   Phi_inv(i,k) = cos( pi * (k-1) * (i - 0.5) / n_out )
     !---------------------------------------------------------------------------
-    if(this%inverse_basis%allocated) call this%inverse_basis%deallocate()
     call this%inverse_basis%allocate( &
          [this%num_outputs, this%num_modes, 1])
     this%inverse_basis%is_sample_dependent = .false.
     this%inverse_basis%requires_grad = .false.
-    this%inverse_basis%fix_pointer = .true.
     this%inverse_basis%is_temporary = .false.
 
     do k = 1, this%num_modes
@@ -430,7 +422,6 @@ contains
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
     allocate(this%output(1,1))
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine init_spectral_filter
 !###############################################################################
@@ -452,7 +443,7 @@ contains
     write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
     write(unit,'(3X,"NUM_MODES = ",I0)') this%num_modes
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -687,7 +678,7 @@ contains
     implicit none
 
     ! Arguments
-    class(spectral_filter_layer_type), intent(inout) :: this
+    class(spectral_filter_layer_type), intent(inout), target :: this
     !! Layer instance to execute
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input batch tensor collection
@@ -720,15 +711,10 @@ contains
     ! Apply activation
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
-    else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_and_deallocate_source(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+    if(.not.this%activation%is_none)then
+       ptr => this%activation%apply(ptr)
     end if
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_spectral_filter

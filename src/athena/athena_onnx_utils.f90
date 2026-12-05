@@ -42,7 +42,7 @@ contains
 
 !###############################################################################
   subroutine emit_node(op_type, name, out1, attr_json, nodes, num_nodes, &
-       in1, in2, in3)
+       in1, in2, in3, in4)
     !! Emit a simple ONNX node (individual string interface)
     !! Avoids gfortran array constructor issues
     implicit none
@@ -54,7 +54,7 @@ contains
     !! Node accumulator array
     integer, intent(inout) :: num_nodes
     !! Current number of populated nodes
-    character(*), intent(in), optional :: in1, in2, in3
+    character(*), intent(in), optional :: in1, in2, in3, in4
     !! Optional input tensor names
 
     ! Local variables
@@ -65,6 +65,7 @@ contains
     if(present(in1)) n_in = 1
     if(present(in2)) n_in = 2
     if(present(in3)) n_in = 3
+    if(present(in4)) n_in = 4
 
     num_nodes = num_nodes + 1
     nodes(num_nodes)%name = trim(name)
@@ -73,6 +74,7 @@ contains
     if(present(in1)) nodes(num_nodes)%inputs(1) = trim(in1)
     if(present(in2)) nodes(num_nodes)%inputs(2) = trim(in2)
     if(present(in3)) nodes(num_nodes)%inputs(3) = trim(in3)
+    if(present(in4)) nodes(num_nodes)%inputs(4) = trim(in4)
     allocate(nodes(num_nodes)%outputs(1))
     nodes(num_nodes)%outputs(1) = trim(out1)
     nodes(num_nodes)%attributes_json = attr_json
@@ -1090,7 +1092,7 @@ contains
 
 !###############################################################################
   function onnx_to_athena_activation(optype) result(name)
-    !! Convert an ONNX activation op_type string to the Athena activation name
+    !! Convert an ONNX activation op_type string to the athena activation name
     implicit none
     character(*), intent(in) :: optype
     character(64) :: name

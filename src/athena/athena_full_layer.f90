@@ -29,6 +29,9 @@ module athena__full_layer
        onnx_node_type, onnx_initialiser_type, onnx_tensor_type
   use diffstruc, only: array_type, matmul, operator(+)
   use athena__initialiser_data, only: data_init_type
+  use athena__fused_activation, only: fused_activation_kind, fused_none, &
+       fused_relu, fused_softmax
+  use athena__diffstruc_extd, only: add_bias_relu, add_bias_softmax
   implicit none
 
 
@@ -44,8 +47,8 @@ module athena__full_layer
      !! Number of inputs
      integer :: num_outputs
      !! Number of outputs
-     type(array_type), dimension(1) :: z
-     !! Temporary arrays for forward propagation
+     integer, private :: fused_actv = fused_none
+     !! Fused epilogue selection (none, ReLU or softmax)
    contains
      procedure, pass(this) :: get_num_params => get_num_params_full
      !! Get the number of parameters for fully connected layer
@@ -107,7 +110,6 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine finalise_full
 !###############################################################################
@@ -174,21 +176,23 @@ contains
     !! Instance of the fully connected layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Whether to use bias
     class(base_actv_type), allocatable :: activation_
     !! Activation function
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 
@@ -280,6 +284,7 @@ contains
     else
        allocate(this%activation, source=activation)
     end if
+    this%fused_actv = fused_activation_kind(this%activation)
     if(allocated(this%kernel_init)) deallocate(this%kernel_init)
     if(.not.allocated(kernel_initialiser))then
        buffer = get_default_initialiser(this%activation%name)
@@ -372,9 +377,11 @@ contains
     !---------------------------------------------------------------------------
     ! Allocate weight, weight steps (velocities), output, and activation
     !---------------------------------------------------------------------------
+    if(allocated(this%weight_shape)) deallocate(this%weight_shape)
     allocate(this%weight_shape(2,1))
     this%weight_shape(:,1) = [ this%num_outputs, this%num_inputs ]
 
+    if(allocated(this%params)) deallocate(this%params)
     if(this%use_bias)then
        this%bias_shape = [ this%num_outputs ]
        allocate(this%params(2))
@@ -383,7 +390,6 @@ contains
     end if
     call this%params(1)%allocate([this%weight_shape(:,1), 1])
     call this%params(1)%set_requires_grad(.true.)
-    this%params(1)%fix_pointer = .true.
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
     num_inputs = this%num_inputs
@@ -391,7 +397,6 @@ contains
        num_inputs = this%num_inputs + 1
        call this%params(2)%allocate([this%bias_shape, 1])
        call this%params(2)%set_requires_grad(.true.)
-       this%params(2)%fix_pointer = .true.
        this%params(2)%is_sample_dependent = .false.
        this%params(2)%is_temporary = .false.
     end if
@@ -421,7 +426,6 @@ contains
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
     allocate(this%output(1,1))
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine init_full
 !###############################################################################
@@ -451,7 +455,7 @@ contains
     write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
 
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -841,7 +845,7 @@ contains
     implicit none
 
     ! Arguments
-    class(full_layer_type), intent(inout) :: this
+    class(full_layer_type), intent(inout), target :: this
     !! Instance of the fully connected layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -851,24 +855,36 @@ contains
 
     ! Generate outputs from weights, biases, and inputs
     !---------------------------------------------------------------------------
-    if(this%use_bias)then
-       ptr => matmul(this%params(1), input(1,1) ) + this%params(2)
-    else
-       ptr => matmul(this%params(1), input(1,1) )
-    end if
+    ptr => matmul(this%params(1), input(1,1))
 
-    ! Apply activation function to activation
+    ! Apply the activation, fusing the bias addition and the activation into a
+    ! single graph node for the supported epilogues.  Every other activation
+    ! keeps the existing bias-add plus activation path.
     !---------------------------------------------------------------------------
-    call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
-    else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_and_deallocate_source(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
-    end if
+    select case(this%fused_actv)
+    case(fused_relu)
+       if(this%use_bias)then
+          ptr => add_bias_relu(ptr, this%params(2), dim=1)
+       else
+          ptr => this%activation%apply(ptr)
+       end if
+    case(fused_softmax)
+       if(this%use_bias)then
+          ptr => add_bias_softmax(ptr, this%params(2), dim=1)
+       else
+          ptr => this%activation%apply(ptr)
+       end if
+    case default
+       if(this%use_bias) ptr => ptr + this%params(2)
+       if(.not. this%activation%is_none)then
+          ptr => this%activation%apply(ptr)
+       end if
+    end select
+
+    ! The output record absorbs the activation node, so its pre-activation
+    ! operand stays reachable for the reverse pass. No separate scratch record
+    ! is needed: assigning the result releases the old output history in place.
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_full

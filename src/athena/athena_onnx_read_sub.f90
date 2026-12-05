@@ -4,7 +4,8 @@ submodule(athena__onnx) athena__onnx_read_submodule
   !! This submodule contains the routines that parse the JSON ONNX
   !! representation and rebuild ATHENA networks from it.
   use athena__misc_types, only: onnx_attribute_type, onnx_node_type, &
-       onnx_initialiser_type, onnx_tensor_type
+       onnx_initialiser_type, onnx_tensor_type, ATHENA_ONNX_OK, &
+       ATHENA_ONNX_UNSUPPORTED, ATHENA_ONNX_IO_ERROR
   use coreutils, only: real32, to_lower, stop_program
   implicit none
 
@@ -107,7 +108,7 @@ submodule(athena__onnx) athena__onnx_read_submodule
 contains
 
 !###############################################################################
-  module function read_onnx(file, verbose) result(network)
+  module function read_onnx(file, verbose, status, errmsg) result(network)
     !! Import a network from ONNX JSON format.
     !!
     !! The parser keeps section-specific state in small helper types so the
@@ -119,13 +120,19 @@ contains
     !! File to import the network from
     integer, intent(in), optional :: verbose
     !! Verbosity level
+    integer, optional, intent(out) :: status
+    !! Import status (ATHENA_ONNX_* constant)
+    character(*), optional, intent(out) :: errmsg
+    !! Import error message
 
     type(network_type) :: network
     !! Resulting network instance
 
     ! Local variables
-    integer :: unit, stat, verbose_
-    !! File unit, I/O status and effective verbosity
+    integer :: unit, stat, verbose_, status_
+    !! File unit, I/O status, effective verbosity and internal status
+    character(512) :: errmsg_
+    !! Internal error message
     character(131072) :: line
     !! File input buffer sized for large base64-encoded initialisers
     character(:), allocatable :: trimmed
@@ -146,6 +153,8 @@ contains
     else
        verbose_ = 0
     end if
+    status_ = ATHENA_ONNX_OK
+    errmsg_ = ''
 
     call initialise_json_parser(parser)
 
@@ -155,7 +164,14 @@ contains
     !--------------------------------------------------------------------------
     open(newunit=unit, file=file, status='old', action='read', iostat=stat)
     if(stat .ne. 0)then
-       write(*,*) 'ERROR: Could not open file: ', trim(file)
+       status_ = ATHENA_ONNX_IO_ERROR
+       errmsg_ = 'read_onnx: could not open file: '//trim(file)
+       if(present(status))then
+          status = status_
+          if(present(errmsg)) errmsg = trim(errmsg_)
+       else
+          write(*,*) 'ERROR: Could not open file: ', trim(file)
+       end if
        return
     end if
 
@@ -208,13 +224,21 @@ contains
             parsed%inputs, parsed%num_inputs, &
             parsed%outputs, parsed%num_outputs, &
             parsed%meta_keys, parsed%meta_values, parsed%num_meta, &
-            verbose_)
+            verbose_, status_, errmsg_)
     else
        call build_network_from_json_standard( &
             network, parsed%nodes, parsed%num_nodes, &
             parsed%inits, parsed%num_inits, &
-            parsed%inputs, parsed%num_inputs, verbose_)
+            parsed%inputs, parsed%num_inputs, verbose_, &
+            status_, errmsg_)
     end if
+
+    if(status_ .ne. ATHENA_ONNX_OK .and. .not.present(status))then
+       call stop_program(errmsg_)
+    end if
+
+    if(present(status)) status = status_
+    if(present(errmsg)) errmsg = trim(errmsg_)
 
   end function read_onnx
 !###############################################################################
@@ -882,7 +906,7 @@ contains
   subroutine build_network_from_json_gnn( &
        network, nodes, num_nodes, inits, num_inits, &
        inputs, num_inputs, outputs, num_outputs, &
-       meta_keys, meta_values, num_meta, verbose_)
+       meta_keys, meta_values, num_meta, verbose_, status, errmsg)
     !! Build a network containing GNN layers from parsed JSON data.
     !!
     !! Metadata layer creation is delegated to the registered creator in
@@ -922,12 +946,21 @@ contains
     !! Number of valid metadata entries
     integer, intent(in) :: verbose_
     !! Effective verbosity level
+    integer, intent(out) :: status
+    !! Import status
+    character(*), intent(out) :: errmsg
+    !! Import error message
 
     ! Local variables
     integer, allocatable :: ordered_layer_ids(:)
     !! Sorted unique layer ids discovered from metadata and node names
     integer :: i, layer_id, meta_index, node_index
     !! Loop index and per-layer lookup indices
+    character(64) :: subtype_name, op_type_name
+    !! Metadata subtype and ONNX op type used during pre-scan
+
+    status = ATHENA_ONNX_OK
+    errmsg = ''
 
     if(.not.allocated(list_of_onnx_meta_layer_creators))then
        call allocate_list_of_onnx_meta_layer_creators()
@@ -948,6 +981,37 @@ contains
     end do
 
     call sort_int_array(ordered_layer_ids)
+
+    ! Pre-scan creators and metadata subtypes so unsupported content cannot
+    ! leave a partially-built network behind.
+    do i = 1, num_meta
+       call extract_gnn_subtype(meta_values(i), subtype_name)
+       if(findloc( &
+            [ list_of_onnx_meta_layer_creators(:)%layer_subtype ], &
+            trim(subtype_name), dim=1) .eq. 0)then
+          status = ATHENA_ONNX_UNSUPPORTED
+          errmsg = 'read_onnx: unsupported metadata subtype ''' // &
+               trim(subtype_name) // ''''
+          return
+       end if
+    end do
+
+    do i = 1, size(ordered_layer_ids)
+       layer_id = ordered_layer_ids(i)
+       meta_index = find_metadata_for_layer_id(meta_keys, num_meta, layer_id)
+       if(meta_index .gt. 0) cycle
+       node_index = find_primary_node_for_layer_id(nodes, num_nodes, layer_id)
+       if(node_index .le. 0) cycle
+       op_type_name = trim(adjustl(nodes(node_index)%op_type))
+       if(findloc( &
+            [ list_of_onnx_layer_creators(:)%op_type ], &
+            trim(op_type_name), dim=1) .eq. 0)then
+          status = ATHENA_ONNX_UNSUPPORTED
+          errmsg = 'read_onnx: unsupported ONNX op type ''' // &
+               trim(op_type_name) // ''''
+          return
+       end if
+    end do
 
     do i = 1, size(ordered_layer_ids)
        layer_id = ordered_layer_ids(i)
@@ -1014,10 +1078,12 @@ contains
     end do
 
     if(layer_index .eq. 0)then
-       if(index(trim(meta_key), 'athena_nop_') .gt. 0)then
-          write(*,*) 'ERROR: Unknown NOP subtype: ', trim(subtype_name)
-       else
-          write(*,*) 'ERROR: Unknown GNN subtype: ', trim(subtype_name)
+       if(verbose_ .gt. 0)then
+          if(index(trim(meta_key), 'athena_nop_') .gt. 0)then
+             write(*,*) 'Unknown NOP subtype: ', trim(subtype_name)
+          else
+             write(*,*) 'Unknown GNN subtype: ', trim(subtype_name)
+          end if
        end if
        return
     end if
@@ -1027,6 +1093,11 @@ contains
 
       meta_layer = list_of_onnx_meta_layer_creators(layer_index)%create_ptr( &
            meta_key, meta_value, inits(1:num_inits), verbose_)
+      if(.not.allocated(meta_layer))then
+         write(0,'("ERROR: failed to create layer from ONNX metadata: ",A)') &
+              trim(meta_key)
+         return
+      end if
       call network%add(meta_layer)
     end block
 
@@ -1970,7 +2041,7 @@ contains
 !###############################################################################
   subroutine build_network_from_json_standard( &
        network, nodes, num_nodes, inits, num_inits, inputs, num_inputs, &
-       verbose_)
+       verbose_, status, errmsg)
     !! Build a standard, non-GNN network from parsed JSON data.
     !!
     !! Synthetic value_info entries are created for layers whose output shape
@@ -1995,16 +2066,23 @@ contains
     !! Number of valid entries in inputs
     integer, intent(in) :: verbose_
     !! Effective verbosity level
+    integer, intent(out) :: status
+    !! Import status
+    character(*), intent(out) :: errmsg
+    !! Import error message
 
     ! Local variables
     type(onnx_tensor_type), allocatable :: value_infos(:)
     !! Synthesised tensor value_info entries
-    integer :: i, j, k, num_vi, ndims, n_kernel_dims
+    integer :: i, j, k, num_vi, ndims, n_kernel_dims, input_rank
     !! Loop indices and temporary dimension counters
     character(128) :: out_name
     !! Current node output tensor name
-    character(32) :: op_type_name
+    character(64) :: op_type_name
     !! Current node ONNX op type
+
+    status = ATHENA_ONNX_OK
+    errmsg = ''
 
     if(is_onnx_expanded_nop_graph(nodes, num_nodes))then
        call build_network_from_json_onnx_expanded_nop( &
@@ -2096,11 +2174,42 @@ contains
           end if
        end if
 
+       ! Batchnorm parameters are 1D so their rank cannot be inferred from
+       ! the initialisers. Propagate the input rank so the batch dimension
+       ! selector chooses the correct batchnorm layer.
+       if(trim(op_type_name) .eq. 'BatchNormalization')then
+          input_rank = 0
+          do j = 1, nodes(i)%num_inputs
+             do k = 1, num_inputs
+                if(trim(nodes(i)%inputs(j)) .eq. trim(inputs(k)%name))then
+                   input_rank = size(inputs(k)%dims)
+                   exit
+                end if
+             end do
+             if(input_rank .gt. 0) exit
+             do k = 1, num_vi
+                if(trim(nodes(i)%inputs(j)) .eq. trim(value_infos(k)%name))then
+                   input_rank = size(value_infos(k)%dims)
+                   exit
+                end if
+             end do
+             if(input_rank .gt. 0) exit
+          end do
+          if(input_rank .gt. 0)then
+             num_vi = num_vi + 1
+             value_infos(num_vi)%name = out_name
+             value_infos(num_vi)%elem_type = 1
+             allocate(value_infos(num_vi)%dims(input_rank))
+             value_infos(num_vi)%dims = 0
+          end if
+       end if
+
     end do node_loop
 
     call network%build_from_onnx( &
          nodes(1:num_nodes), inits(1:num_inits), inputs(1:num_inputs), &
-         value_infos(1:num_vi), verbose=verbose_)
+         value_infos(1:num_vi), verbose=verbose_, status=status, &
+         errmsg=errmsg)
 
   end subroutine build_network_from_json_standard
 !###############################################################################
@@ -2346,21 +2455,19 @@ contains
        call extract_json_string(line, '"i"', val_str)
        attr%val = trim(val_str)
     case('float')
-       call extract_json_string(line, '"f"', val_str)
-       if(len_trim(val_str) .eq. 0)then
-          block
-            integer :: fp, fp2
+       block
+         integer :: fp, fp2
 
-            fp = index(line, '"f"')
-            if(fp .gt. 0)then
-               fp = fp + 3
-               fp = fp + index(line(fp:), ':')
-               val_str = trim(adjustl(line(fp:)))
-               fp2 = scan(val_str, ',}')
-               if(fp2 .gt. 0) val_str = val_str(1:fp2-1)
-            end if
-          end block
-       end if
+         val_str = ''
+         fp = index(line, '"f"')
+         if(fp .gt. 0)then
+            fp = fp + 3
+            fp = fp + index(line(fp:), ':')
+            val_str = trim(adjustl(line(fp:)))
+            fp2 = scan(val_str, ',}')
+            if(fp2 .gt. 0) val_str = val_str(1:fp2-1)
+         end if
+       end block
        attr%val = trim(val_str)
     case('ints')
        block
@@ -2382,6 +2489,29 @@ contains
             end if
          end if
          attr%val = trim(adjustl(ints_str))
+       end block
+    case('strings')
+       block
+         integer :: ip, ip2
+         character(256) :: strings_str
+
+         strings_str = ''
+         ip = index(line, '"strings"')
+         if(ip .gt. 0)then
+            ip = ip + 9
+            ip = ip + index(line(ip:), '[') - 1
+            ip2 = index(line(ip:), ']')
+            if(ip2 .gt. 0)then
+               strings_str = line(ip+1:ip+ip2-2)
+               do ip2 = 1, len_trim(strings_str)
+                  if(strings_str(ip2:ip2) .eq. ',' .or. &
+                       strings_str(ip2:ip2) .eq. '"')then
+                     strings_str(ip2:ip2) = ' '
+                  end if
+               end do
+            end if
+         end if
+         attr%val = trim(adjustl(strings_str))
        end block
     case('string')
        call extract_json_string(line, '"s"', val_str)

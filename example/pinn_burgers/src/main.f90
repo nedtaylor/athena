@@ -58,6 +58,9 @@ program pinn_burgers_example
   integer :: num_tests = 10, num_epochs = 100, batch_size = 1
   character(32) :: activation_name
   class(*), allocatable :: kernel_initialiser, bias_initialiser
+  integer :: start_time, end_time, rate
+  integer :: nthreads
+  type(array_context_type) :: ctx
 
   integer :: i, j, itmp1, num_params
   real(real32), dimension(:), allocatable :: params
@@ -70,6 +73,11 @@ program pinn_burgers_example
   type(array_type), pointer :: loss
   real(real32), dimension(:,:), allocatable ::  u_pred
 
+
+  !-----------------------------------------------------------------------------
+  ! configure threads before any diffstruc arrays are allocated
+  !-----------------------------------------------------------------------------
+  call configure_threads(0, ctx, nthreads)
 
   !-----------------------------------------------------------------------------
   ! initialise random seed
@@ -85,9 +93,11 @@ program pinn_burgers_example
   t_min = 0._real32
   t_max = 1._real32
 
-  N_f = 1000
-  N_0 = 200
-  N_b = 200
+  N_f = max(1, get_env_int('PINN_N_F', 1000))
+  N_0 = max(2, get_env_int('PINN_N_0', 200))
+  N_b = max(2, get_env_int('PINN_N_B', 200))
+  num_epochs = max(1, get_env_int('PINN_EPOCHS', 100))
+  write(*,'("N_f = ",I0)') N_f
 
   nu = 0.01_real32 / pi
   allocate(X_f(2,N_f))
@@ -216,13 +226,16 @@ program pinn_burgers_example
   !-----------------------------------------------------------------------------
   ! training loop
   !-----------------------------------------------------------------------------
+  ! get time start for calculating training time
+  call system_clock(start_time, rate)
+  write(6,*) "Starting training..."
   ! call network%set_batch_size(batch_size)
   do i = 1, num_epochs
      ! forward pass
      loss => loss_func(network)
 
      ! backward pass
-     call loss%grad_reverse(reset_graph=.false.)
+     call loss%grad_reverse()
 
      ! update learnable parameters
      call network%update()
@@ -230,10 +243,12 @@ program pinn_burgers_example
      write(*,'("epoch: ",I0,"/",I0," loss: ",F0.5)') i, num_epochs, loss%val(1,1)
 
      ! clean memory
-     call loss%nullify_graph()
-     deallocate(loss)
+     call loss%release_expression()
      nullify(loss)
   end do
+  call system_clock(end_time)
+  write(6,*) "Training finished"
+  write(6,'("Training time=",F0.5)') real( end_time - start_time ) / real( rate )
 
 
   !-----------------------------------------------------------------------------
@@ -282,19 +297,24 @@ contains
 
     type(array_type), pointer :: input, u0_pred, f_pred, u_left_pred, u_right_pred, u
     type(array_type), pointer :: loss_f, loss_0, loss_b
+    type(array_type), dimension(:), allocatable, target :: derivs
 
-    ! find what the new input loc is now
+    ! Find the input layer output; it is the variable the PINN differentiates
+    ! with respect to. Mark it as a variable before copying the graph so that
+    ! duplicate_graph shares it instead of copying it.
     u_tmp => this%forward_eval(X_f)
-    this%model(this%root_vertices(1))%layer%output(1,1)%id = 1
-    u => u_tmp(1,1)%duplicate_graph()
-    input => u%get_ptr_from_id(1)
-
-    ! set direction (t,x) to compute u_t, u_x, u_xx
-    call input%set_direction([0._real32, 1._real32])
+    input => this%model(this%root_vertices(1))%layer%output(1,1)
     call input%set_requires_grad(.true.)
-    u_t => u%grad_forward(input)
+    u => u_tmp(1,1)%duplicate_graph()
+
+    ! Compute u_t and u_x in one multi-direction forward pass (columns t, x),
+    ! then differentiate u_x once more for u_xx.
+    call input%set_directions(reshape([0._real32, 1._real32, &
+         1._real32, 0._real32], [2, 2]))
+    derivs = u%grad_forward_multi(input)
+    u_t => derivs(1)
+    u_x => derivs(2)
     call input%set_direction([1._real32, 0._real32])
-    u_x => u%grad_forward(input)
     u_xx => u_x%grad_forward(input)
 
     f_pred => u_t + u * u_x - nu * u_xx

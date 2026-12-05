@@ -52,6 +52,8 @@ module athena__conv3d_layer
      !! Set hyperparameters for 3D convolutional layer
      procedure, pass(this) :: read => read_conv3d
      !! Read 3D convolutional layer from file
+     procedure, pass(this) :: build_from_onnx => build_from_onnx_conv3d
+     !! Build 3D convolutional layer from ONNX node
 
 #ifdef __INTEL_COMPILER
      procedure, pass(this) :: reduce => reduce_conv3d
@@ -121,8 +123,6 @@ contains
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
     if(allocated(this%pad_layer)) deallocate(this%pad_layer)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
-    if(this%z(2)%allocated) call this%z(2)%deallocate()
 
   end subroutine finalise_conv3d
 !###############################################################################
@@ -248,11 +248,11 @@ contains
     !! Instance of the 3D convolutional layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
     integer :: num_filters_
     !! Number of filters
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Use bias
     character(len=20) :: padding_
     !! Padding
@@ -263,12 +263,14 @@ contains
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 
@@ -411,6 +413,7 @@ contains
     !! Set hyperparameters for 3D convolutional layer
     use athena__activation,  only: activation_setup
     use athena__initialiser, only: get_default_initialiser, initialiser_setup
+    use athena__initialiser_data, only: data_init_type
     use coreutils, only: to_lower
     implicit none
 
@@ -475,7 +478,18 @@ contains
        buffer = get_default_initialiser(this%activation%name)
        this%kernel_init = initialiser_setup(buffer)
     else
-       allocate(this%kernel_init, source=kernel_initialiser)
+       select type(init_in => kernel_initialiser)
+       class is(data_init_type)
+          allocate(data_init_type :: this%kernel_init)
+          select type(init_out => this%kernel_init)
+          type is(data_init_type)
+             init_out%name = init_in%name
+             allocate(init_out%data(size(init_in%data)))
+             init_out%data = init_in%data
+          end select
+       class default
+          allocate(this%kernel_init, source=kernel_initialiser)
+       end select
     end if
     if(allocated(this%bias_init)) deallocate(this%bias_init)
     if(.not.allocated(bias_initialiser))then
@@ -485,7 +499,18 @@ contains
        )
        this%bias_init = initialiser_setup(buffer)
     else
-       allocate(this%bias_init, source=bias_initialiser)
+       select type(init_in => bias_initialiser)
+       class is(data_init_type)
+          allocate(data_init_type :: this%bias_init)
+          select type(init_out => this%bias_init)
+          type is(data_init_type)
+             init_out%name = init_in%name
+             allocate(init_out%data(size(init_in%data)))
+             init_out%data = init_in%data
+          end select
+       class default
+          allocate(this%bias_init, source=bias_initialiser)
+       end select
     end if
     if(present(verbose))then
        if(abs(verbose).gt.0)then
@@ -777,7 +802,8 @@ contains
     !! Attribute value
     class(base_actv_type), allocatable :: activation
     !! Activation function
-    class(base_init_type), allocatable :: kernel_initialiser, bias_initialiser
+    class(base_init_type), allocatable :: no_initialiser
+    !! Placeholder used to request default initialisers
 
     ! Set default values
     padding = 0
@@ -856,11 +882,6 @@ contains
        return
     end if
 
-    kernel_initialiser = data_init_type( data = initialisers(weight_idx)%data )
-    if(use_bias)then
-       bias_initialiser = data_init_type( data = initialisers(bias_idx)%data )
-    end if
-
     activation = activation_setup("none")
     call this%set_hyperparams( &
          num_filters = num_filters, &
@@ -870,9 +891,31 @@ contains
          use_bias = use_bias, &
          activation = activation, &
          verbose = verbose, &
-         kernel_initialiser = kernel_initialiser, &
-         bias_initialiser = bias_initialiser &
+         kernel_initialiser = no_initialiser, &
+         bias_initialiser = no_initialiser &
     )
+    call assign_data_initialiser( &
+         this%kernel_init, initialisers(weight_idx)%data)
+    if(use_bias)then
+       call assign_data_initialiser( &
+            this%bias_init, initialisers(bias_idx)%data)
+    end if
+
+  contains
+
+    subroutine assign_data_initialiser(dest, data)
+      class(base_init_type), allocatable, intent(inout) :: dest
+      real(real32), dimension(:), intent(in) :: data
+
+      if(allocated(dest)) deallocate(dest)
+      allocate(data_init_type :: dest)
+      select type(init => dest)
+      type is(data_init_type)
+         init%name = "data"
+         allocate(init%data(size(data)))
+         init%data = data
+      end select
+    end subroutine assign_data_initialiser
 
   end subroutine build_from_onnx_conv3d
 !###############################################################################
@@ -889,7 +932,7 @@ contains
     implicit none
 
     ! Arguments
-    class(conv3d_layer_type), intent(inout) :: this
+    class(conv3d_layer_type), intent(inout), target :: this
     !! Instance of the 3D convolutional layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -910,22 +953,15 @@ contains
     case default
        ptr => conv3d(input(1,1), this%params(1), this%stp, this%dil)
     end select
-    call this%z(1)%zero_grad()
-    call this%z(1)%assign_and_deallocate_source(ptr)
-    this%z(1)%is_temporary = .false.
-    ptr => add_bias(this%z(1), this%params(2), dim=4, dim_act_on_shape=.true.)
+    ptr => add_bias(ptr, this%params(2), dim=4, dim_act_on_shape=.true.)
 
     ! Apply activation function to activation
     !---------------------------------------------------------------------------
-    call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+    if(this%activation%is_none)then
+       call this%output(1,1)%assign_replacing_history(ptr)
     else
-       call this%z(2)%zero_grad()
-       call this%z(2)%assign_and_deallocate_source(ptr)
-       this%z(2)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(2))
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+       ptr => this%activation%apply(ptr)
+       call this%output(1,1)%assign_replacing_history(ptr)
     end if
     this%output(1,1)%is_temporary = .false.
 

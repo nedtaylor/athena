@@ -7,9 +7,12 @@ module athena
 
   !! Libraries
   !!----------------------------------------------------------------------------
-  use athena__io_utils, only: print_version, print_build_info, athena__version__
+  use athena__io_utils, only: print_version, print_build_info, &
+       athena__version__
   use athena__misc_ml, only: shuffle, split, pad_data
   use athena__random, only: random_setup
+  use coreutils, only: get_env_int
+  use athena__threads, only: configure_threads
   use athena__network, only: network_type
   use athena__metrics, only: metric_dict_type
   use graphstruc, only: graph_type, edge_type, vertex_type
@@ -41,6 +44,7 @@ module athena
        adagrad_optimiser_type, &
        adam_optimiser_type
   use athena__loss, only: &
+       release_loss, &
        base_loss_type, &
        bce_loss_type, &
        cce_loss_type, &
@@ -74,7 +78,12 @@ module athena
 
   ! Initialisation methods
   !-----------------------------------------------------------------------------
-  use athena__misc_types, only: base_init_type
+  use athena__misc_types, only: &
+       base_init_type, &
+       onnx_node_type, onnx_initialiser_type, onnx_tensor_type, &
+       ATHENA_ONNX_OK, ATHENA_ONNX_UNSUPPORTED, ATHENA_ONNX_INVALID, &
+       ATHENA_ONNX_IO_ERROR, &
+       ATHENA_MODEL_OK, ATHENA_MODEL_INVALID, ATHENA_MODEL_IO_ERROR
   use athena__initialiser_data, only: data_init_type
   use athena__initialiser_gaussian, only: gaussian_init_type
   use athena__initialiser_he, only: he_uniform_init_type, he_normal_init_type
@@ -103,6 +112,11 @@ module athena
   use athena__input_layer,   only: input_layer_type
 
 
+  ! Block layer types
+  !-----------------------------------------------------------------------------
+  use athena__block_layer, only: block_layer_type, read_block_layer
+
+
   ! Activation layer types
   !-----------------------------------------------------------------------------
   use athena__actv_layer, only: actv_layer_type, read_actv_layer
@@ -110,6 +124,8 @@ module athena
 
   ! Batch normalisation layer types
   !-----------------------------------------------------------------------------
+  use athena__batchnorm0d_layer, only: &
+       batchnorm0d_layer_type, read_batchnorm0d_layer
   use athena__batchnorm1d_layer, only: &
        batchnorm1d_layer_type, read_batchnorm1d_layer
   use athena__batchnorm2d_layer, only: &
@@ -207,11 +223,19 @@ module athena
   ! List of layer types
   !-----------------------------------------------------------------------------
   use athena__container_layer, only: &
+       container_layer_type, &
+       register_layer_type, &
        list_of_layer_types, &
        allocate_list_of_layer_types, &
+       register_onnx_layer_creator, &
        list_of_onnx_layer_creators, &
        allocate_list_of_onnx_layer_creators, &
-       read_layer_container, onnx_create_layer_container
+       register_onnx_meta_layer_creator, &
+       list_of_onnx_meta_layer_creators, &
+       allocate_list_of_onnx_meta_layer_creators, &
+       read_layer_container, &
+       onnx_create_layer_container, &
+       onnx_meta_create_layer_container
 
 
   ! wandb logging (optional)

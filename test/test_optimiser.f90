@@ -1,4 +1,5 @@
 program test_optimiser
+  use coreutils, only: real32
   use athena__optimiser
   use athena__regulariser
   use athena__learning_rate_decay
@@ -29,7 +30,7 @@ program test_optimiser
        num_params = num_params, &
        lr_decay = base_lr_decay_type(), &
        regulariser=l1_regulariser_type() &
-       ))
+  ))
   select type(optimiser_var)
   type is (base_optimiser_type)
      write(*,*) "base_optimiser_type"
@@ -51,7 +52,7 @@ program test_optimiser
        nesterov = .true., &
        lr_decay = base_lr_decay_type(), &
        regulariser=l1_regulariser_type() &
-       ))
+  ))
   select type(optimiser_var)
   type is (sgd_optimiser_type)
      write(*,*) "sgd_optimiser_type"
@@ -73,7 +74,7 @@ program test_optimiser
        epsilon = 1e-8, &
        lr_decay = base_lr_decay_type(), &
        regulariser=l1_regulariser_type() &
-       ))
+  ))
   select type(optimiser_var)
   type is (rmsprop_optimiser_type)
      write(*,*) "rmsprop_optimiser_type"
@@ -94,7 +95,7 @@ program test_optimiser
        epsilon = 1e-8, &
        lr_decay = base_lr_decay_type(), &
        regulariser=l1_regulariser_type() &
-       ))
+  ))
   select type(optimiser_var)
   type is (adagrad_optimiser_type)
      write(*,*) "adagrad_optimiser_type"
@@ -117,7 +118,7 @@ program test_optimiser
        epsilon = 1e-8, &
        lr_decay = base_lr_decay_type(), &
        regulariser=l1_regulariser_type() &
-       ))
+  ))
   select type(optimiser_var)
   type is (adam_optimiser_type)
      write(*,*) "adam_optimiser_type"
@@ -140,7 +141,7 @@ program test_optimiser
        epsilon = 1e-8, &
        lr_decay = base_lr_decay_type(), &
        regulariser=l2_regulariser_type() &
-       ))
+  ))
   select type(optimiser_var)
   type is (adam_optimiser_type)
      write(*,*) "adam_optimiser_type"
@@ -163,7 +164,7 @@ program test_optimiser
        epsilon = 1e-8, &
        lr_decay = base_lr_decay_type(), &
        regulariser=l2_regulariser_type(decoupled=.false.) &
-       ))
+  ))
   select type(optimiser_var)
   type is (adam_optimiser_type)
      write(*,*) "adam_optimiser_type"
@@ -172,6 +173,61 @@ program test_optimiser
      success = .false.
   end select
   call optimiser_var%minimise(param, gradient)
+
+
+!-------------------------------------------------------------------------------
+! test segment offsets (network%update applies optimiser state in slices)
+!-------------------------------------------------------------------------------
+  block
+    class(base_optimiser_type), allocatable :: opt_full, opt_seg
+    real, dimension(num_params) :: p_full, p_seg, g_full, g_seg
+    integer :: i
+
+    do i = 1, num_params
+       p_full(i) = 0.1_real32 * real(i, real32)
+       g_full(i) = 0.01_real32 * real(i, real32)
+    end do
+    p_seg = p_full
+    g_seg = g_full
+
+    allocate(opt_full, source=sgd_optimiser_type( &
+         learning_rate = 0.1_real32, num_params = num_params, &
+         momentum = 0.9_real32, nesterov = .true. &
+    ))
+    allocate(opt_seg, source=sgd_optimiser_type( &
+         learning_rate = 0.1_real32, num_params = num_params, &
+         momentum = 0.9_real32, nesterov = .true. &
+    ))
+    call opt_full%minimise(p_full, g_full)
+    call opt_seg%minimise(p_seg(1:4), g_seg(1:4), offset=0)
+    call opt_seg%minimise(p_seg(5:10), g_seg(5:10), offset=4)
+    if(any(abs(p_full - p_seg) .gt. 1.E-6_real32))then
+       write(0,*) "SGD offset update does not match the full update"
+       success = .false.
+    end if
+    deallocate(opt_full, opt_seg)
+
+    p_seg = 0.1_real32 * real([(i, i=1,num_params)], real32)
+    g_seg = 0.01_real32 * real([(i, i=1,num_params)], real32)
+    p_full = p_seg
+    g_full = g_seg
+    allocate(opt_full, source=adam_optimiser_type( &
+         learning_rate = 0.1_real32, num_params = num_params &
+    ))
+    allocate(opt_seg, source=adam_optimiser_type( &
+         learning_rate = 0.1_real32, num_params = num_params &
+    ))
+    opt_full%iter = 1
+    opt_seg%iter = 1
+    call opt_full%minimise(p_full, g_full)
+    call opt_seg%minimise(p_seg(1:4), g_seg(1:4), offset=0)
+    call opt_seg%minimise(p_seg(5:10), g_seg(5:10), offset=4)
+    if(any(abs(p_full - p_seg) .gt. 1.E-6_real32))then
+       write(0,*) "Adam offset update does not match the full update"
+       success = .false.
+    end if
+    deallocate(opt_full, opt_seg)
+  end block
 
 
 !-------------------------------------------------------------------------------

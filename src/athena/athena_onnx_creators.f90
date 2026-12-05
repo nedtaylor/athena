@@ -5,6 +5,7 @@ module athena__onnx_creators
   use athena__avgpool1d_layer, only: avgpool1d_layer_type
   use athena__avgpool2d_layer, only: avgpool2d_layer_type
   use athena__avgpool3d_layer, only: avgpool3d_layer_type
+  use athena__batchnorm0d_layer, only: batchnorm0d_layer_type
   use athena__batchnorm1d_layer, only: batchnorm1d_layer_type
   use athena__batchnorm2d_layer, only: batchnorm2d_layer_type
   use athena__batchnorm3d_layer, only: batchnorm3d_layer_type
@@ -17,6 +18,9 @@ module athena__onnx_creators
   use athena__maxpool1d_layer, only: maxpool1d_layer_type
   use athena__maxpool2d_layer, only: maxpool2d_layer_type
   use athena__maxpool3d_layer, only: maxpool3d_layer_type
+  use athena__recurrent_layer, only: recurrent_layer_type
+  use athena__dropblock2d_layer, only: dropblock2d_layer_type
+  use athena__dropblock3d_layer, only: dropblock3d_layer_type
 
   use athena__misc_types, only: &
        onnx_node_type, onnx_initialiser_type, onnx_tensor_type
@@ -25,7 +29,7 @@ module athena__onnx_creators
        find_node_initialiser_index, detect_onnx_expanded_nop_activation, &
        load_onnx_expanded_matrix_param
   use athena__onnx_utils, only: row_to_col_major_2d, &
-       parse_space_separated_ints
+       parse_space_separated_ints, onnx_to_athena_activation
   implicit none
 
 
@@ -43,6 +47,9 @@ module athena__onnx_creators
   public :: create_from_onnx_neural_operator_layer
   public :: create_from_onnx_orthogonal_nop_layer
   public :: create_from_onnx_orthogonal_attention_layer
+  public :: create_from_onnx_recurrent_layer
+  public :: create_from_onnx_dropblock2d_layer
+  public :: create_from_onnx_dropblock3d_layer
   public :: classify_dynamic_lno_onnx_expanded_nop
   public :: build_dynamic_lno_onnx_expanded_nop
   public :: classify_fixed_lno_onnx_expanded_nop
@@ -135,6 +142,8 @@ contains
 
     select case(dim)
     case(0)
+       allocate(layer, source=batchnorm0d_layer_type())
+    case(1)
        allocate(layer, source=batchnorm1d_layer_type())
     case(2)
        allocate(layer, source=batchnorm2d_layer_type())
@@ -838,41 +847,27 @@ contains
     !! Constructed orthogonal attention layer
 
     ! Local variables
-    integer :: num_inputs, num_outputs, num_modes, key_dim, verbose_
-    !! Parsed layer dimensions, key dimension and effective verbosity level
+    integer :: num_inputs, num_outputs, num_modes, verbose_
+    !! Parsed layer dimensions and effective verbosity level
     logical :: use_bias
     !! Whether the imported layer uses bias
     character(64) :: activation_name, nop_prefix
-    integer :: k, pos, pos2
-    !! Parsing indices
-    character(256) :: token, key, val
 
     verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
-    num_inputs = 0; num_outputs = 0; num_modes = 0; key_dim = 0
+    num_inputs = 0; num_outputs = 0; num_modes = 0
     use_bias = .true.; activation_name = 'none'
 
     call parse_nop_metadata(meta_value, &
          num_inputs, num_outputs, num_modes, use_bias, activation_name)
 
-    ! Also parse key_dim
-    pos = 1
-    do while(pos .le. len_trim(meta_value))
-       pos2 = index(meta_value(pos:), ';')
-       if(pos2 .eq. 0)then
-          token = meta_value(pos:len_trim(meta_value))
-          pos = len_trim(meta_value) + 1
-       else
-          token = meta_value(pos:pos+pos2-2)
-          pos = pos + pos2
-       end if
-       k = index(token, '=')
-       if(k .eq. 0) cycle
-       key = trim(adjustl(token(1:k-1)))
-       val = trim(adjustl(token(k+1:)))
-       if(trim(key) .eq. 'key_dim') read(val, *) key_dim
-    end do
+    if(index(meta_value,'key_dim=') .gt. 0)then
+       call stop_program( &
+            "orthogonal_attention: legacy ONNX metadata with key_dim is " // &
+            "not supported; re-export with the current parameter layout")
+       return
+    end if
 
     nop_prefix = extract_nop_prefix(meta_key)
 
@@ -882,31 +877,24 @@ contains
       attn_layer = orthogonal_attention_layer_type( &
            num_outputs = num_outputs, &
            num_basis = num_modes, &
-           key_dim = key_dim, &
            num_inputs = num_inputs, &
            use_bias = use_bias, &
            activation = trim(activation_name) &
       )
 
-      ! params: (1) W_Q, (2) W_K, (3) W_V, (4) B, (5) W, (6) b
+      ! params: (1) B, (2) mu, (3) W, (4) b
       call load_nop_param_from_inits( &
            attn_layer%params(1), nop_prefix, '_param1', &
-           inits, size(inits), [key_dim, num_inputs])
+           inits, size(inits), [num_inputs, num_modes])
       call load_nop_param_from_inits( &
            attn_layer%params(2), nop_prefix, '_param2', &
-           inits, size(inits), [key_dim, num_inputs])
+           inits, size(inits), [num_modes, 1])
       call load_nop_param_from_inits( &
            attn_layer%params(3), nop_prefix, '_param3', &
            inits, size(inits), [num_outputs, num_inputs])
-      call load_nop_param_from_inits( &
-           attn_layer%params(4), nop_prefix, '_param4', &
-           inits, size(inits), [num_inputs, num_modes])
-      call load_nop_param_from_inits( &
-           attn_layer%params(5), nop_prefix, '_param5', &
-           inits, size(inits), [num_outputs, num_inputs])
       if(use_bias)then
          call load_nop_param_from_inits( &
-              attn_layer%params(6), nop_prefix, '_param6', &
+              attn_layer%params(4), nop_prefix, '_param4', &
               inits, size(inits), [num_outputs, 1])
       end if
 
@@ -1864,6 +1852,241 @@ contains
     end block
 
   end function build_duvenaud_onnx_expanded_gnn
+!###############################################################################
+
+
+!###############################################################################
+  function create_from_onnx_recurrent_layer( &
+       node, initialisers, value_info, verbose &
+  ) result(layer)
+    !! Build a recurrent layer from a standard ONNX RNN node.
+    implicit none
+
+    type(onnx_node_type), intent(in) :: node
+    type(onnx_initialiser_type), dimension(:), intent(in) :: initialisers
+    type(onnx_tensor_type), dimension(:), intent(in) :: value_info
+    integer, optional, intent(in) :: verbose
+    class(base_layer_type), allocatable :: layer
+
+    integer :: i, hidden_size, input_size, verbose_, stat
+    logical :: use_bias
+    character(64) :: activation_name, activation_token
+    type(recurrent_layer_type) :: rec_layer
+    real(real32), allocatable :: col_data(:)
+
+    verbose_ = 0
+    if(present(verbose)) verbose_ = verbose
+
+    hidden_size = 0
+    input_size = 0
+    activation_name = 'tanh'
+    if(allocated(node%attributes))then
+       do i = 1, size(node%attributes)
+          select case(trim(adjustl(node%attributes(i)%name)))
+          case('hidden_size')
+             read(node%attributes(i)%val, *) hidden_size
+          case('activations')
+             activation_token = ''
+             read(node%attributes(i)%val, *, iostat=stat) activation_token
+             if(stat .eq. 0 .and. len_trim(activation_token) .gt. 0)then
+                activation_name = onnx_to_athena_activation( &
+                     trim(activation_token))
+             end if
+          end select
+       end do
+    end if
+
+    if(size(initialisers).lt.2)then
+       call stop_program( &
+            'ONNX RNN layer requires W and R initialisers')
+       allocate(layer, source=recurrent_layer_type(hidden_size=1, &
+            input_size=1))
+       return
+    end if
+    if(allocated(initialisers(1)%dims))then
+       if(size(initialisers(1)%dims) .eq. 3)then
+          hidden_size = initialisers(1)%dims(2)
+          input_size = initialisers(1)%dims(3)
+       elseif(size(initialisers(1)%dims) .eq. 2)then
+          hidden_size = initialisers(1)%dims(1)
+          input_size = initialisers(1)%dims(2)
+       end if
+    end if
+    if(hidden_size.le.0 .or. input_size.le.0)then
+       call stop_program('ONNX RNN layer could not determine W dimensions')
+       allocate(layer, source=recurrent_layer_type(hidden_size=1, &
+            input_size=1))
+       return
+    end if
+    use_bias = size(initialisers).ge.3
+    if(use_bias)then
+       use_bias = allocated(initialisers(3)%data)
+    end if
+
+    rec_layer = recurrent_layer_type( &
+         hidden_size = hidden_size, &
+         input_size = input_size, &
+         use_bias = use_bias, &
+         activation = trim(activation_name) &
+    )
+
+    allocate(col_data(size(initialisers(1)%data)))
+    call row_to_col_major_2d( &
+         initialisers(1)%data, col_data, hidden_size, input_size)
+    rec_layer%params(1)%val(:,1) = col_data
+    deallocate(col_data)
+
+    allocate(col_data(size(initialisers(2)%data)))
+    call row_to_col_major_2d( &
+         initialisers(2)%data, col_data, hidden_size, hidden_size)
+    rec_layer%params(2)%val(:,1) = col_data
+    deallocate(col_data)
+
+    if(use_bias)then
+       rec_layer%params(3)%val(:,1) = &
+            initialisers(3)%data(1:hidden_size)
+       rec_layer%params(4)%val(:,1) = &
+            initialisers(3)%data(hidden_size+1:2*hidden_size)
+    end if
+
+    allocate(layer, source=rec_layer)
+
+  end function create_from_onnx_recurrent_layer
+!###############################################################################
+
+
+!###############################################################################
+  subroutine parse_dropblock_metadata( &
+       meta_value, rate, block_size, input_shape, valid, errmsg)
+    !! Parse dropblock metadata fields, reporting malformed input safely.
+    implicit none
+
+    character(*), intent(in) :: meta_value
+    real(real32), intent(out) :: rate
+    integer, intent(out) :: block_size
+    integer, allocatable, intent(out) :: input_shape(:)
+    logical, intent(out) :: valid
+    character(*), intent(out) :: errmsg
+
+    integer :: pos, pos2, k, stat, i
+    character(512) :: token, key, val
+
+    rate = 0.5_real32
+    block_size = 7
+    allocate(input_shape(0))
+    valid = .true.
+    errmsg = ''
+
+    pos = 1
+    do while(pos .le. len_trim(meta_value))
+       pos2 = index(meta_value(pos:), ';')
+       if(pos2 .eq. 0)then
+          token = meta_value(pos:len_trim(meta_value))
+          pos = len_trim(meta_value) + 1
+       else
+          token = meta_value(pos:pos+pos2-2)
+          pos = pos + pos2
+       end if
+       k = index(token, '=')
+       if(k .eq. 0) cycle
+       key = trim(adjustl(token(1:k-1)))
+       val = trim(adjustl(token(k+1:)))
+       select case(trim(key))
+       case('rate')
+          read(val, *, iostat=stat) rate
+          if(stat.ne.0 .or. rate.lt.0._real32 .or. &
+               rate.ge.1._real32)then
+             valid = .false.
+             errmsg = 'dropblock metadata has invalid rate'
+             return
+          end if
+       case('block_size')
+          read(val, *, iostat=stat) block_size
+          if(stat.ne.0 .or. block_size.lt.1)then
+             valid = .false.
+             errmsg = 'dropblock metadata has invalid block_size'
+             return
+          end if
+       case('input_shape')
+          call parse_space_separated_ints(val, input_shape)
+          if(size(input_shape).lt.1)then
+             valid = .false.
+             errmsg = 'dropblock metadata has empty input_shape'
+             return
+          end if
+          do i = 1, size(input_shape)
+             if(input_shape(i).lt.1)then
+                valid = .false.
+                errmsg = 'dropblock metadata has invalid input_shape'
+                return
+             end if
+          end do
+       end select
+    end do
+
+  end subroutine parse_dropblock_metadata
+!###############################################################################
+
+
+!###############################################################################
+  function create_from_onnx_dropblock2d_layer( &
+       meta_key, meta_value, inits, verbose &
+  ) result(layer)
+    !! Build a 2D dropblock layer from ONNX metadata.
+    implicit none
+
+    character(*), intent(in) :: meta_key, meta_value
+    type(onnx_initialiser_type), dimension(:), intent(in) :: inits
+    integer, optional, intent(in) :: verbose
+    class(base_layer_type), allocatable :: layer
+
+    real(real32) :: rate
+    integer :: block_size
+    integer, allocatable :: input_shape(:)
+    logical :: valid
+    character(256) :: errmsg
+
+    call parse_dropblock_metadata( &
+         meta_value, rate, block_size, input_shape, valid, errmsg)
+    if(.not.valid)then
+       call stop_program("dropblock2d metadata: "//trim(errmsg))
+       return
+    end if
+    allocate(layer, source=dropblock2d_layer_type( &
+         rate = rate, block_size = block_size, input_shape = input_shape))
+
+  end function create_from_onnx_dropblock2d_layer
+!###############################################################################
+
+
+!###############################################################################
+  function create_from_onnx_dropblock3d_layer( &
+       meta_key, meta_value, inits, verbose &
+  ) result(layer)
+    !! Build a 3D dropblock layer from ONNX metadata.
+    implicit none
+
+    character(*), intent(in) :: meta_key, meta_value
+    type(onnx_initialiser_type), dimension(:), intent(in) :: inits
+    integer, optional, intent(in) :: verbose
+    class(base_layer_type), allocatable :: layer
+
+    real(real32) :: rate
+    integer :: block_size
+    integer, allocatable :: input_shape(:)
+    logical :: valid
+    character(256) :: errmsg
+
+    call parse_dropblock_metadata( &
+         meta_value, rate, block_size, input_shape, valid, errmsg)
+    if(.not.valid)then
+       call stop_program("dropblock3d metadata: "//trim(errmsg))
+       return
+    end if
+    allocate(layer, source=dropblock3d_layer_type( &
+         rate = rate, block_size = block_size, input_shape = input_shape))
+
+  end function create_from_onnx_dropblock3d_layer
 !###############################################################################
 
 

@@ -30,7 +30,7 @@ program test_diffstruc_extd
      write(0,*) 'add_bias returned the wrong forward values'
   end if
 
-  call output%grad_reverse(reset_graph=.true.)
+  call output%grad_reverse()
 
   if(.not. associated(input%grad) .or. &
        any(abs(input%grad%val(:,1) - 1._real32) .gt. 1.e-6_real32))then
@@ -72,7 +72,7 @@ program test_diffstruc_extd
      write(0,*) 'conv1d returned the wrong forward values'
   end if
 
-  call output%grad_reverse(reset_graph=.true.)
+  call output%grad_reverse()
 
   if(.not. associated(input%grad) .or. &
        any(abs(input%grad%val(:,1) - [1._real32, 3._real32, 3._real32, &
@@ -115,11 +115,13 @@ program test_diffstruc_extd
      write(0,*) 'conv2d returned the wrong forward value'
   end if
 
-  call output%grad_reverse(reset_graph=.true.)
+  call output%grad_reverse()
 
+  ! dOut/dIn for a correlation is the kernel itself (no flip), matching the
+  ! forward mapping and the conv1d/conv3d implementations.
   if(.not. associated(input%grad) .or. &
-       any(abs(input%grad%val(:,1) - [4._real32, 3._real32, 2._real32, &
-            1._real32]) .gt. 1.e-6_real32))then
+       any(abs(input%grad%val(:,1) - [1._real32, 2._real32, 3._real32, &
+            4._real32]) .gt. 1.e-6_real32))then
      success = .false.
      write(0,*) 'conv2d returned the wrong input gradient'
   end if
@@ -160,7 +162,7 @@ program test_diffstruc_extd
      write(0,*) 'conv3d returned the wrong forward value'
   end if
 
-  call output%grad_reverse(reset_graph=.true.)
+  call output%grad_reverse()
 
   if(.not. associated(input%grad) .or. &
        any(abs(input%grad%val(:,1) - [1._real32, 2._real32, 3._real32, &

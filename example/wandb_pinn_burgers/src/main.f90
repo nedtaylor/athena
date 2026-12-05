@@ -237,7 +237,7 @@ program pinn_burgers_example
      loss => loss_func(network)
 
      ! backward pass
-     call loss%grad_reverse(reset_graph=.false.)
+     call loss%grad_reverse()
 
      ! update learnable parameters
      call network%update()
@@ -248,7 +248,6 @@ program pinn_burgers_example
      call wandb_log("epoch", i, step=i)
      ! clean memory
      call loss%nullify_graph()
-     deallocate(loss)
      nullify(loss)
   end do
   call wandb_finish()
@@ -299,6 +298,7 @@ contains
 
     type(array_type), pointer :: input, u0_pred, f_pred, u_left_pred, u_right_pred, u
     type(array_type), pointer :: loss_f, loss_0, loss_b
+    type(array_type), dimension(:), allocatable, target :: derivs
 
     ! find what the new input loc is now
     u_tmp => this%forward_eval(X_f)
@@ -306,12 +306,15 @@ contains
     u => u_tmp(1,1)%duplicate_graph()
     input => u%get_ptr_from_id(1)
 
-    ! set direction (t,x) to compute u_t, u_x, u_xx
-    call input%set_direction([0._real32, 1._real32])
+    ! Compute u_t and u_x in one multi-direction forward pass (columns t, x),
+    ! then differentiate u_x once more for u_xx.
+    call input%set_directions(reshape([0._real32, 1._real32, &
+         1._real32, 0._real32], [2, 2]))
     call input%set_requires_grad(.true.)
-    u_t => u%grad_forward(input)
+    derivs = u%grad_forward_multi(input)
+    u_t => derivs(1)
+    u_x => derivs(2)
     call input%set_direction([1._real32, 0._real32])
-    u_x => u%grad_forward(input)
     u_xx => u_x%grad_forward(input)
 
     f_pred => u_t + u * u_x - nu * u_xx

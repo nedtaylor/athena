@@ -111,6 +111,13 @@ contains
 
 
     !---------------------------------------------------------------------------
+    ! Initialise optional padding layer
+    !---------------------------------------------------------------------------
+    if(allocated(this%pad_layer)) &
+         call this%pad_layer%init(this%input_shape, verbose_)
+
+
+    !---------------------------------------------------------------------------
     ! Set up number of channels, width, height
     !---------------------------------------------------------------------------
     this%num_channels = this%input_shape(this%input_rank)
@@ -209,12 +216,10 @@ contains
     allocate(this%params(2))
     call this%params(1)%allocate([this%weight_shape(:,1), 1])
     call this%params(1)%set_requires_grad(.true.)
-    this%params(1)%fix_pointer = .true.
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
     call this%params(2)%allocate([this%bias_shape, 1])
     call this%params(2)%set_requires_grad(.true.)
-    this%params(2)%fix_pointer = .true.
     this%params(2)%is_sample_dependent = .false.
     this%params(2)%is_temporary = .false.
 
@@ -247,8 +252,6 @@ contains
     end if
     if(allocated(this%output)) deallocate(this%output)
     allocate( this%output(1,1) )
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
-    if(this%z(2)%allocated) call this%z(2)%deallocate()
 
   end subroutine init_conv
 !###############################################################################
@@ -288,18 +291,27 @@ contains
     ! set up number of channels, width, height
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
+    if(allocated(this%output_shape)) deallocate(this%output_shape)
     allocate(this%output_shape(this%input_rank))
     if(size(this%input_shape).eq.1)then
-       this%output_shape(1) = this%input_shape(1)
-       this%output_shape(2) = 1
+       if(this%input_rank.eq.2)then
+          this%output_shape(1) = this%input_shape(1)
+          this%output_shape(2) = 1
+       elseif(this%input_rank.eq.1)then
+          this%output_shape(1) = this%input_shape(1)
+       else
+          call stop_program("Batch normalisation layer: input rank must be 1 or 2")
+       end if
     else
        this%output_shape = this%input_shape
     end if
     this%num_channels = this%input_shape(this%input_rank)
     this%num_params = this%get_num_params()
+    if(allocated(this%params)) deallocate(this%params)
     allocate(this%params(1))
     call this%params(1)%allocate([2 * this%num_channels, 1])
     call this%params(1)%set_requires_grad(.true.)
+    if(allocated(this%weight_shape)) deallocate(this%weight_shape)
     allocate(this%weight_shape(1,1))
     this%weight_shape(:,1) = [ this%num_channels ]
     this%bias_shape = [this%num_channels]
@@ -308,6 +320,8 @@ contains
     !---------------------------------------------------------------------------
     ! allocate mean and variance
     !---------------------------------------------------------------------------
+    if(allocated(this%mean)) deallocate(this%mean)
+    if(allocated(this%variance)) deallocate(this%variance)
     allocate(this%mean(this%num_channels), source=0._real32)
     allocate(this%variance, source=this%mean)
 

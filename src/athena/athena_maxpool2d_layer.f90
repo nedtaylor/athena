@@ -450,7 +450,7 @@ contains
     implicit none
 
     ! Arguments
-    class(maxpool2d_layer_type), intent(inout) :: this
+    class(maxpool2d_layer_type), intent(inout), target :: this
     !! Instance of the 2D max pooling layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -460,7 +460,6 @@ contains
     !! Pointer array
 
 
-    call this%output(1,1)%zero_grad()
     select case(allocated(this%pad_layer))
     case(.true.)
        call this%pad_layer%forward(input)
@@ -468,7 +467,7 @@ contains
     case default
        ptr => maxpool2d(input(1,1), this%pool, this%strd)
     end select
-    call this%output(1,1)%assign_and_deallocate_source(ptr)
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_maxpool2d

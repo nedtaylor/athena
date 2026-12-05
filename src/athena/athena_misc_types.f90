@@ -21,6 +21,25 @@ module athena__misc_types
   public :: facets_type
   public :: onnx_attribute_type, onnx_node_type, onnx_initialiser_type, &
        onnx_tensor_type
+  public :: ATHENA_ONNX_OK, ATHENA_ONNX_UNSUPPORTED, ATHENA_ONNX_INVALID, &
+       ATHENA_ONNX_IO_ERROR
+  public :: ATHENA_MODEL_OK, ATHENA_MODEL_INVALID, ATHENA_MODEL_IO_ERROR
+
+  integer, parameter :: ATHENA_ONNX_OK = 0
+  !! ONNX operation completed successfully
+  integer, parameter :: ATHENA_ONNX_UNSUPPORTED = 1
+  !! ONNX operation is not supported for the requested model
+  integer, parameter :: ATHENA_ONNX_INVALID = 2
+  !! ONNX arguments or model content are invalid
+  integer, parameter :: ATHENA_ONNX_IO_ERROR = 3
+  !! ONNX file input/output failed
+
+  integer, parameter :: ATHENA_MODEL_OK = ATHENA_ONNX_OK
+  !! Model operation completed successfully
+  integer, parameter :: ATHENA_MODEL_INVALID = ATHENA_ONNX_INVALID
+  !! Model arguments or content are invalid
+  integer, parameter :: ATHENA_MODEL_IO_ERROR = ATHENA_ONNX_IO_ERROR
+  !! Model file input/output failed
 
 
 
@@ -113,6 +132,8 @@ module athena__misc_types
      !! Abstract type for activation functions
      character(10) :: name
      !! Name of the activation function
+     logical :: is_none = .false.
+     !! True only for the identity (none) activation
      real(real32) :: scale = 1._real32
      !! Scale of the activation function
      real(real32) :: threshold

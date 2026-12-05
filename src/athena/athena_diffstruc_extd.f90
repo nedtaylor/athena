@@ -1,17 +1,22 @@
 module athena__diffstruc_extd
-  !! Module for extended differential structure types for Athena
+  !! Module for extended differential structure types for athena
   use coreutils, only: real32
-  use diffstruc, only: array_type
+  use diffstruc, only: array_type, canonical, gemm, context_of, get_num_threads, &
+       effective_threads, set_operation
   use athena__misc_types, only: facets_type
+#ifdef _OPENMP
+  use omp_lib, only: omp_set_num_threads
+#endif
   implicit none
-
 
   private
 
   public :: array_ptr_type
   public :: add_layers, concat_layers
+  public :: release_data
   public :: add_bias
-  public :: piecewise, softmax, swish
+  public :: add_bias_relu, add_bias_softmax
+  public :: piecewise, softmax, swish, softplus
   public :: huber
   public :: avgpool1d, avgpool2d, avgpool3d
   public :: maxpool1d, maxpool2d, maxpool3d
@@ -61,6 +66,18 @@ module athena__diffstruc_extd
 
 
 !-------------------------------------------------------------------------------
+! Data handling
+!-------------------------------------------------------------------------------
+  interface
+     module subroutine release_data(data)
+       !! Release context records owned by the data.
+       class(*), allocatable, dimension(:,:), intent(inout) :: data
+     end subroutine release_data
+  end interface
+!-------------------------------------------------------------------------------
+
+
+!-------------------------------------------------------------------------------
 ! Activation functions and other operations
 !-------------------------------------------------------------------------------
   interface
@@ -71,6 +88,23 @@ module athena__diffstruc_extd
        logical, intent(in), optional :: dim_act_on_shape
        type(array_type), pointer :: output
      end function add_bias
+
+     module function add_bias_relu(input, bias, dim) result(output)
+       !! Add a bias broadcast over dimension dim and apply ReLU
+       class(array_type), intent(in), target :: input
+       class(array_type), intent(in), target :: bias
+       integer, intent(in) :: dim
+       type(array_type), pointer :: output
+     end function add_bias_relu
+
+     module function add_bias_softmax(input, bias, dim) result(output)
+       !! Add a bias broadcast over dimension dim and apply softmax
+       class(array_type), intent(in), target :: input
+       class(array_type), intent(in), target :: bias
+       integer, intent(in) :: dim
+       type(array_type), pointer :: output
+     end function add_bias_softmax
+
   end interface
 
   interface piecewise
@@ -96,6 +130,13 @@ module athena__diffstruc_extd
        real(real32), intent(in) :: beta
        type(array_type), pointer :: output
      end function swish_array
+  end interface
+
+  interface softplus
+     module function softplus_array(input) result(output)
+       class(array_type), intent(in), target :: input
+       type(array_type), pointer :: output
+     end function softplus_array
   end interface
 !-------------------------------------------------------------------------------
 

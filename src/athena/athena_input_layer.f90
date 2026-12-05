@@ -52,6 +52,11 @@ module athena__input_layer
      procedure, pass(this) :: build_from_onnx => build_from_onnx_input
      !! Build fully connected layer from ONNX node and initialiser
 
+     procedure, pass(this) :: discard_history => discard_history_input
+     !! Input outputs are non-owning views of caller data
+     procedure, pass(this) :: nullify_graph => nullify_graph_input
+     !! Never release the caller's input graph from an input layer
+
      procedure, pass(this) :: forward => forward_input
      !! Forward propagation derived type handler
 
@@ -81,6 +86,39 @@ module athena__input_layer
 contains
 
 !###############################################################################
+  subroutine discard_history_input(this)
+    !! Release no expression history for an input layer
+    !!
+    !! The input output is a non-owning view of caller data, so releasing its
+    !! graph here would free records the caller still owns.
+    implicit none
+
+    ! Arguments
+    class(input_layer_type), intent(inout) :: this
+    !! Instance of the input layer
+
+  end subroutine discard_history_input
+!###############################################################################
+
+
+!###############################################################################
+  subroutine nullify_graph_input(this)
+    !! Do not release the caller's input graph from an input layer
+    implicit none
+
+    ! Arguments
+    class(input_layer_type), intent(inout) :: this
+    !! Instance of the input layer
+
+  end subroutine nullify_graph_input
+!###############################################################################
+
+
+!##############################################################################!
+! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
+!##############################################################################!
+
+!###############################################################################
   module function layer_setup( &
        input_shape, index, use_graph_input, verbose &
   ) result(layer)
@@ -101,13 +139,16 @@ contains
     !! Instance of the input layer
 
     ! Local variables
-    integer :: index_ = 1
+    integer :: index_
     !! Index of the layer
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
-    logical :: use_graph_input_ = .false.
+    logical :: use_graph_input_
     !! Use graph input
 
+    index_ = 1
+    verbose_ = 0
+    use_graph_input_ = .false.
 
     if(present(verbose)) verbose_ = verbose
 
@@ -242,6 +283,7 @@ contains
     ! Write initial parameters
     !---------------------------------------------------------------------------
     write(unit,'(3X,"INPUT_RANK = ",I0)') this%input_rank
+    write(unit,'(3X,"INDEX = ",I0)') this%index
     write(fmt,'("(3X,""INPUT_SHAPE ="",",I0,"(1X,I0))")') size(this%input_shape)
     write(unit,fmt) this%input_shape
     write(unit,'(3X,"USE_GRAPH_INPUT = ",L1)') this%use_graph_input
@@ -276,6 +318,8 @@ contains
     ! Local variables
     integer :: input_rank = 0
     !! Rank of the input data
+    integer :: index = 1
+    !! Index of the input layer
     integer, dimension(:), allocatable :: input_shape
     !! Shape of the input data
     logical :: use_graph_input = .false.
@@ -319,6 +363,8 @@ contains
        select case(trim(tag))
        case("INPUT_RANK")
           call assign_val(buffer, input_rank, itmp1)
+       case("INDEX")
+          call assign_val(buffer, index, itmp1)
        case("INPUT_SHAPE")
           itmp1 = icount(get_val(buffer))
           allocate(input_shape(itmp1))
@@ -351,6 +397,7 @@ contains
     !---------------------------------------------------------------------------
     call this%set_hyperparams( &
          input_rank = input_rank, &
+         index = index, &
          use_graph_input = use_graph_input, &
          verbose = verbose_ &
     )
@@ -459,7 +506,7 @@ contains
     implicit none
 
     ! Arguments
-    class(input_layer_type), intent(inout) :: this
+    class(input_layer_type), intent(inout), target :: this
     !! Instance of the input layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input data
@@ -493,7 +540,7 @@ contains
 
 
 !###############################################################################
-  pure subroutine set_input_real(this, input)
+  subroutine set_input_real(this, input)
     !! Set input values for an input layer
     implicit none
 

@@ -59,8 +59,6 @@ module athena__fixed_lno_layer
      !! Fixed Laplace encoder basis E [num_modes x num_inputs]
      type(array_type) :: decoder_basis
      !! Fixed Laplace decoder basis D [num_outputs x num_modes]
-     type(array_type), dimension(1) :: z
-     !! Temporary array for pre-activation values
    contains
      procedure, pass(this) :: get_num_params => get_num_params_fixed_lno
      procedure, pass(this) :: set_hyperparams => set_hyperparams_fixed_lno
@@ -107,9 +105,7 @@ contains
 
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
-    if(this%encoder_basis%allocated) call this%encoder_basis%deallocate()
-    if(this%decoder_basis%allocated) call this%decoder_basis%deallocate()
+    ! array_type components are non-owning handles; do not release them here.
 
   end subroutine finalise_fixed_lno
 !###############################################################################
@@ -166,16 +162,18 @@ contains
     !! Constructed fixed LNO layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Effective verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Effective bias flag
     class(base_actv_type), allocatable :: activation_
     !! Materialised activation object
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Materialised kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
     if(present(activation))then
@@ -337,14 +335,12 @@ contains
     ! R: spectral mixing weights
     call this%params(1)%allocate([this%num_modes, this%num_modes, 1])
     call this%params(1)%set_requires_grad(.true.)
-    this%params(1)%fix_pointer = .true.
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
 
     ! W: local bypass weights
     call this%params(2)%allocate([this%num_outputs, this%num_inputs, 1])
     call this%params(2)%set_requires_grad(.true.)
-    this%params(2)%fix_pointer = .true.
     this%params(2)%is_sample_dependent = .false.
     this%params(2)%is_temporary = .false.
 
@@ -353,7 +349,6 @@ contains
        num_inputs = this%num_inputs + 1
        call this%params(3)%allocate([this%bias_shape, 1])
        call this%params(3)%set_requires_grad(.true.)
-       this%params(3)%fix_pointer = .true.
        this%params(3)%is_sample_dependent = .false.
        this%params(3)%is_temporary = .false.
     end if
@@ -385,12 +380,10 @@ contains
     !   E(k,j) = exp(-s_k * t_j)
     !   s_k = k * pi,  t_j = (j-1)/(n_in-1)
     !---------------------------------------------------------------------------
-    if(this%encoder_basis%allocated) call this%encoder_basis%deallocate()
     call this%encoder_basis%allocate( &
          [this%num_modes, this%num_inputs, 1])
     this%encoder_basis%is_sample_dependent = .false.
     this%encoder_basis%requires_grad = .false.
-    this%encoder_basis%fix_pointer = .true.
     this%encoder_basis%is_temporary = .false.
 
     do j = 1, this%num_inputs
@@ -412,12 +405,10 @@ contains
     !   D(i,k) = exp(-s_k * tau_i)
     !   s_k = k * pi,  tau_i = (i-1)/(n_out-1)
     !---------------------------------------------------------------------------
-    if(this%decoder_basis%allocated) call this%decoder_basis%deallocate()
     call this%decoder_basis%allocate( &
          [this%num_outputs, this%num_modes, 1])
     this%decoder_basis%is_sample_dependent = .false.
     this%decoder_basis%requires_grad = .false.
-    this%decoder_basis%fix_pointer = .true.
     this%decoder_basis%is_temporary = .false.
 
     do k = 1, this%num_modes
@@ -439,7 +430,6 @@ contains
     !---------------------------------------------------------------------------
     if(allocated(this%output)) deallocate(this%output)
     allocate(this%output(1,1))
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
 
   end subroutine init_fixed_lno
 !###############################################################################
@@ -461,7 +451,7 @@ contains
     write(unit,'(3X,"NUM_OUTPUTS = ",I0)') this%num_outputs
     write(unit,'(3X,"NUM_MODES = ",I0)') this%num_modes
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -693,7 +683,7 @@ contains
     implicit none
 
     ! Arguments
-    class(fixed_lno_layer_type), intent(inout) :: this
+    class(fixed_lno_layer_type), intent(inout), target :: this
     !! Layer instance to execute
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input batch tensor collection
@@ -726,15 +716,10 @@ contains
     ! Apply activation
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
-    else
-       call this%z(1)%zero_grad()
-       call this%z(1)%assign_and_deallocate_source(ptr)
-       this%z(1)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(1))
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+    if(.not.this%activation%is_none)then
+       ptr => this%activation%apply(ptr)
     end if
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_fixed_lno

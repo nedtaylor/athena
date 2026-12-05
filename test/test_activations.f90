@@ -63,7 +63,6 @@ program test_activations
   call val_array%allocate([1], source=value)
   call val_array%set_requires_grad(.true.)
   val_array%is_temporary = .false.
-  val_array%fix_pointer = .true.
   scale = 2.E0
   activate(1) = value
   activate(2) = scale / (1.5E0 * sqrt(2.E0 * pi)) * exp(-0.5E0 * (value/1.5E0)**2.E0)
@@ -203,6 +202,11 @@ program test_activations
   do i = 1, size(activation_names)
      deallocate(activation)
      allocate(activation, source=activation_setup(activation_names(i)))
+     if(activation%is_none .neqv. (trim(activation_names(i)).eq.'none'))then
+        success = .false.
+        write(0,*) 'activation has wrong is_none flag for ', &
+             trim(activation_names(i))
+     end if
      if(trim(activation_names(i)).ne.'none')then
         call activation%apply_attributes([scale_attr2])
      end if
@@ -223,7 +227,7 @@ program test_activations
                 trim(activation_names(i))
            write(*,*) result_array%val(1,1), activate(i)
         end if
-        call result_array%grad_reverse(reset_graph=.true.)
+        call result_array%grad_reverse()
         if(abs(val_array%grad%val(1,1) - differentiate(i)).gt.1.E-6)then
            success = .false.
            write(0,*) 'activation has wrong differentiation for ', &
@@ -264,7 +268,7 @@ program test_activations
                 full_layer%output(1,1)%val, &
                 input(1,1)%val, activation_names(i), "full", success)
 
-           call full_layer%output(1,1)%grad_reverse(reset_graph=.true.)
+           call full_layer%output(1,1)%grad_reverse()
            call compare_derivative( &
                 input(1,1)%grad%val, &
                 input(1,1)%val, &
@@ -310,7 +314,7 @@ program test_activations
                 conv2d_layer%output(1,1)%val, &
                 input(1,1)%val, activation_names(i), "conv2d", success)
 
-           call conv2d_layer%output(1,1)%grad_reverse(reset_graph=.true.)
+           call conv2d_layer%output(1,1)%grad_reverse()
            call compare_derivative( &
                 input(1,1)%grad%val, &
                 input(1,1)%val, &
@@ -355,7 +359,7 @@ program test_activations
            call compare_output( &
                 conv3d_layer%output(1,1)%val, &
                 input(1,1)%val, activation_names(i), "conv3d", success)
-           call conv3d_layer%output(1,1)%grad_reverse(reset_graph=.true.)
+           call conv3d_layer%output(1,1)%grad_reverse()
            call compare_derivative( &
                 input(1,1)%grad%val, &
                 input(1,1)%val, &

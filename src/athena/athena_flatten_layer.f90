@@ -470,7 +470,7 @@ contains
     implicit none
 
     ! Arguments
-    class(flatten_layer_type), intent(inout) :: this
+    class(flatten_layer_type), intent(inout), target :: this
     !! Instance of the fully connected layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -482,9 +482,8 @@ contains
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
     ptr => pack(input(1,1), dim = 1)
-    call this%output(1,1)%assign_and_deallocate_source(ptr)
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
-    this%output(1,1)%fix_pointer = .true.
 
   end subroutine forward_flatten
 !###############################################################################

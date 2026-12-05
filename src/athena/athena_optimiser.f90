@@ -393,7 +393,7 @@ contains
 
 
 !###############################################################################
-  pure subroutine minimise_base(this, param, gradient)
+  pure subroutine minimise_base(this, param, gradient, offset)
     !! Apply gradients to parameters to minimise loss using base optimiser
     implicit none
 
@@ -404,11 +404,18 @@ contains
     !! Parameters
     real(real32), dimension(:), intent(inout) :: gradient
     !! Gradients
+    integer, intent(in), optional :: offset
+    !! Zero-based offset of this segment in the optimiser state
 
     ! Local variables
     real(real32) :: learning_rate
     !! Learning rate
+    integer :: offset_
+    !! Zero-based segment offset
 
+
+    offset_ = 0
+    if(present(offset)) offset_ = offset
 
     ! Decay learning rate and update iteration
     learning_rate = this%lr_decay%get_lr(this%learning_rate, this%iter)
@@ -631,7 +638,7 @@ contains
 
 
 !###############################################################################
-  pure subroutine minimise_sgd(this, param, gradient)
+  pure subroutine minimise_sgd(this, param, gradient, offset)
     !! Apply gradients to parameters to minimise loss using SGD optimiser
     implicit none
 
@@ -642,11 +649,18 @@ contains
     !! Parameters
     real(real32), dimension(:), intent(inout) :: gradient
     !! Gradients
+    integer, intent(in), optional :: offset
+    !! Zero-based offset of this segment in the optimiser state
 
     ! Local variables
-    real(real32) :: learning_rate
-    !! Learning rate
+    real(real32) :: learning_rate, scaled_gradient
+    !! Learning rate and scaled gradient
+    integer :: i, offset_
+    !! Loop index and zero-based segment offset
 
+
+    offset_ = 0
+    if(present(offset)) offset_ = offset
 
     ! Decay learning rate and update iteration
     learning_rate = this%lr_decay%get_lr(this%learning_rate, this%iter)
@@ -655,20 +669,32 @@ contains
     if(this%regularisation) &
          call this%regulariser%regularise( param, gradient, learning_rate )
 
-    gradient = - learning_rate * gradient
-    ! Update parameters
+    ! Update parameters.  The gradient is consumed in place: it is never
+    ! rescaled or copied into the velocity array when momentum is inactive.
     if(this%momentum.gt.1.E-8_real32)then
-       !! Adaptive learning method
-       this%velocity = this%momentum * this%velocity + gradient
-       if(this%nesterov)then
-          param = param + this%momentum * this%velocity + gradient
-       else
-          param = param + this%velocity
-       end if
+       associate(v => this%velocity(offset_+1:offset_+size(param)))
+          if(this%nesterov)then
+             !$omp simd
+             do i = 1, size(param)
+                scaled_gradient = -learning_rate * gradient(i)
+                v(i) = this%momentum * v(i) + scaled_gradient
+                param(i) = param(i) + this%momentum * v(i) + scaled_gradient
+             end do
+          else
+             !$omp simd
+             do i = 1, size(param)
+                scaled_gradient = -learning_rate * gradient(i)
+                v(i) = this%momentum * v(i) + scaled_gradient
+                param(i) = param(i) + v(i)
+             end do
+          end if
+       end associate
     else
        ! Standard learning method
-       this%velocity = gradient
-       param = param + this%velocity
+       !$omp simd
+       do i = 1, size(param)
+          param(i) = param(i) - learning_rate * gradient(i)
+       end do
     end if
   end subroutine minimise_sgd
 !###############################################################################
@@ -768,7 +794,7 @@ contains
 
 
 !###############################################################################
-  pure subroutine minimise_rmsprop(this, param, gradient)
+  pure subroutine minimise_rmsprop(this, param, gradient, offset)
     !! Apply gradients to parameters to minimise loss using RMSprop optimiser
     implicit none
 
@@ -779,11 +805,18 @@ contains
     !! Parameters
     real(real32), dimension(:), intent(inout) :: gradient
     !! Gradients
+    integer, intent(in), optional :: offset
+    !! Zero-based offset of this segment in the optimiser state
 
     ! Local variables
     real(real32) :: learning_rate
     !! Learning rate
+    integer :: offset_
+    !! Zero-based segment offset
 
+
+    offset_ = 0
+    if(present(offset)) offset_ = offset
 
     ! Decay learning rate and update iteration
     learning_rate = this%lr_decay%get_lr(this%learning_rate, this%iter)
@@ -792,12 +825,14 @@ contains
     if(this%regularisation) &
          call this%regulariser%regularise( param, gradient, learning_rate )
 
-    this%moving_avg = this%beta * this%moving_avg + &
-         (1._real32 - this%beta) * gradient ** 2._real32
+    associate(moving_avg => this%moving_avg(offset_+1:offset_+size(param)))
+       moving_avg = this%beta * moving_avg + &
+            (1._real32 - this%beta) * gradient ** 2._real32
 
-    ! Update parameters
-    param = param - learning_rate * gradient / &
-         (sqrt(this%moving_avg + this%epsilon))
+       ! Update parameters
+       param = param - learning_rate * gradient / &
+            (sqrt(moving_avg + this%epsilon))
+    end associate
   end subroutine minimise_rmsprop
 !###############################################################################
 
@@ -895,7 +930,7 @@ contains
 
 
 !###############################################################################
-  pure subroutine minimise_adagrad(this, param, gradient)
+  pure subroutine minimise_adagrad(this, param, gradient, offset)
     !! Apply gradients to parameters to minimise loss using Adagrad optimiser
     implicit none
 
@@ -906,10 +941,17 @@ contains
     !! Parameters
     real(real32), dimension(:), intent(inout) :: gradient
     !! Gradients
+    integer, intent(in), optional :: offset
+    !! Zero-based offset of this segment in the optimiser state
 
     real(real32) :: learning_rate
     !! Learning rate
+    integer :: offset_
+    !! Zero-based segment offset
 
+
+    offset_ = 0
+    if(present(offset)) offset_ = offset
 
     ! Decay learning rate and update iteration
     learning_rate = this%lr_decay%get_lr(this%learning_rate, this%iter)
@@ -918,11 +960,13 @@ contains
     if(this%regularisation) &
          call this%regulariser%regularise( param, gradient, learning_rate )
 
-    this%sum_squares = this%sum_squares + gradient ** 2._real32
+    associate(sum_squares => this%sum_squares(offset_+1:offset_+size(param)))
+       sum_squares = sum_squares + gradient ** 2._real32
 
-    ! Update parameters
-    param = param - learning_rate * gradient / &
-         (sqrt(this%sum_squares + this%epsilon))
+       ! Update parameters
+       param = param - learning_rate * gradient / &
+            (sqrt(sum_squares + this%epsilon))
+    end associate
   end subroutine minimise_adagrad
 !###############################################################################
 
@@ -1024,7 +1068,7 @@ contains
 
 
 !###############################################################################
-  pure subroutine minimise_adam(this, param, gradient)
+  pure subroutine minimise_adam(this, param, gradient, offset)
     !! Apply gradients to parameters to minimise loss using Adam optimiser
     implicit none
 
@@ -1035,11 +1079,18 @@ contains
     !! Parameters
     real(real32), dimension(:), intent(inout) :: gradient
     !! Gradients
+    integer, intent(in), optional :: offset
+    !! Zero-based offset of this segment in the optimiser state
 
     ! Local variables
     real(real32) :: learning_rate, bias_correction1, bias_correction2
-    !! Learning rate
+    !! Learning rate and bias corrections
+    integer :: offset_
+    !! Zero-based segment offset
 
+
+    offset_ = 0
+    if(present(offset)) offset_ = offset
 
     ! Decay learning rate and update iteration
     learning_rate = this%lr_decay%get_lr(this%learning_rate, this%iter)
@@ -1048,45 +1099,50 @@ contains
     if(this%regularisation) &
          call this%regulariser%regularise( param, gradient, learning_rate )
 
-    ! Adaptive learning method
-    this%m = this%beta1 * this%m + &
-         (1._real32 - this%beta1) * gradient
-    this%v = this%beta2 * this%v + &
-         (1._real32 - this%beta2) * gradient * gradient
-
     ! Bias corrections
     bias_correction1 = 1._real32 - this%beta1**this%iter
     bias_correction2 = 1._real32 - this%beta2**this%iter
 
-    ! Update parameters
     associate( &
-         m_hat => this%m / bias_correction1, &
-         v_hat => this%v / bias_correction2 )
-       if(this%regularisation .and. allocated(this%regulariser))then
-          select type(regulariser => this%regulariser)
-          type is (l2_regulariser_type)
-             select case(regulariser%decoupled)
-             case(.true.)
-                ! decoupled weight decay (AdamW)
-                param = param - learning_rate * regulariser%l2 * param
-                param = param - learning_rate * ( m_hat / (sqrt(v_hat) + this%epsilon) )
-             case(.false.)
-                ! classical L2 regularisation (included in gradient)
+         m_buf => this%m(offset_+1:offset_+size(param)), &
+         v_buf => this%v(offset_+1:offset_+size(param)) )
+
+       ! Adaptive learning method
+       m_buf = this%beta1 * m_buf + &
+            (1._real32 - this%beta1) * gradient
+       v_buf = this%beta2 * v_buf + &
+            (1._real32 - this%beta2) * gradient * gradient
+
+       ! Update parameters
+       associate( &
+            m_hat => m_buf / bias_correction1, &
+            v_hat => v_buf / bias_correction2 )
+          if(this%regularisation .and. allocated(this%regulariser))then
+             select type(regulariser => this%regulariser)
+             type is (l2_regulariser_type)
+                select case(regulariser%decoupled)
+                case(.true.)
+                   ! decoupled weight decay (AdamW)
+                   param = param - learning_rate * regulariser%l2 * param
+                   param = param - learning_rate * ( m_hat / (sqrt(v_hat) + this%epsilon) )
+                case(.false.)
+                   ! classical L2 regularisation (included in gradient)
+                   param = param - learning_rate * ( &
+                        ( m_hat + regulariser%l2 * param ) / &
+                        ( sqrt(v_hat) + this%epsilon ) &
+                   )
+                end select
+             class default
+                ! unknown regulariser — fall back to standard Adam
                 param = param - learning_rate * ( &
-                     ( m_hat + regulariser%l2 * param ) / &
-                     ( sqrt(v_hat) + this%epsilon ) &
-                )
+                     m_hat / (sqrt(v_hat) + this%epsilon) )
              end select
-          class default
-             ! unknown regulariser — fall back to standard Adam
+          else
+             ! no regularisation — standard Adam
              param = param - learning_rate * ( &
                   m_hat / (sqrt(v_hat) + this%epsilon) )
-          end select
-       else
-          ! no regularisation — standard Adam
-          param = param - learning_rate * ( &
-               m_hat / (sqrt(v_hat) + this%epsilon) )
-       end if
+          end if
+       end associate
     end associate
   end subroutine minimise_adam
 !###############################################################################

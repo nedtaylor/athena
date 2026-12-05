@@ -30,7 +30,9 @@ module athena__conv2d_layer
        onnx_node_type, onnx_initialiser_type, onnx_tensor_type
   use athena__misc_types, only: base_actv_type, base_init_type
   use diffstruc, only: array_type
-  use athena__diffstruc_extd, only: conv2d, add_bias
+  use athena__diffstruc_extd, only: conv2d, add_bias, add_bias_relu
+  use athena__fused_activation, only: fused_activation_kind, fused_none, &
+       fused_relu
   use athena__initialiser_data, only: data_init_type
   implicit none
 
@@ -43,6 +45,8 @@ module athena__conv2d_layer
 
   type, extends(conv_layer_type) :: conv2d_layer_type
      !! Type for 2D convolutional layer with overloaded procedures
+     integer, private :: fused_actv = fused_none
+     !! Fused epilogue selection (none or ReLU)
    contains
      procedure, pass(this) :: set_hyperparams => set_hyperparams_conv2d
      !! Set hyperparameters for 2D convolutional layer
@@ -114,8 +118,6 @@ contains
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
     if(allocated(this%pad_layer)) deallocate(this%pad_layer)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
-    if(this%z(2)%allocated) call this%z(2)%deallocate()
 
   end subroutine finalise_conv2d
 !###############################################################################
@@ -165,11 +167,11 @@ contains
     !! Instance of the 2D convolutional layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
     integer :: num_filters_
     !! Number of filters
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Use bias
     character(len=20) :: padding_
     !! Padding
@@ -180,12 +182,14 @@ contains
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 
@@ -387,12 +391,24 @@ contains
     else
        allocate(this%activation, source=activation)
     end if
+    this%fused_actv = fused_activation_kind(this%activation)
     if(allocated(this%kernel_init)) deallocate(this%kernel_init)
     if(.not.allocated(kernel_initialiser))then
        buffer = get_default_initialiser(this%activation%name)
        this%kernel_init = initialiser_setup(buffer)
     else
-       allocate(this%kernel_init, source=kernel_initialiser)
+       select type(init_in => kernel_initialiser)
+       class is(data_init_type)
+          allocate(data_init_type :: this%kernel_init)
+          select type(init_out => this%kernel_init)
+          type is(data_init_type)
+             init_out%name = init_in%name
+             allocate(init_out%data(size(init_in%data)))
+             init_out%data = init_in%data
+          end select
+       class default
+          allocate(this%kernel_init, source=kernel_initialiser)
+       end select
     end if
     if(allocated(this%bias_init)) deallocate(this%bias_init)
     if(.not.allocated(bias_initialiser))then
@@ -402,7 +418,18 @@ contains
        )
        this%bias_init = initialiser_setup(buffer)
     else
-       allocate(this%bias_init, source=bias_initialiser)
+       select type(init_in => bias_initialiser)
+       class is(data_init_type)
+          allocate(data_init_type :: this%bias_init)
+          select type(init_out => this%bias_init)
+          type is(data_init_type)
+             init_out%name = init_in%name
+             allocate(init_out%data(size(init_in%data)))
+             init_out%data = init_in%data
+          end select
+       class default
+          allocate(this%bias_init, source=bias_initialiser)
+       end select
     end if
     if(present(verbose))then
        if(abs(verbose).gt.0)then
@@ -689,7 +716,8 @@ contains
     !! Attribute value
     class(base_actv_type), allocatable :: activation
     !! Activation function
-    class(base_init_type), allocatable :: kernel_initialiser, bias_initialiser
+    class(base_init_type), allocatable :: no_initialiser
+    !! Placeholder used to request default initialisers
 
     do i = 1, size(node%attributes)
        val = node%attributes(i)%val
@@ -763,11 +791,6 @@ contains
        return
     end if
 
-    kernel_initialiser = data_init_type( data = initialisers(weight_idx)%data )
-    if(use_bias)then
-       bias_initialiser = data_init_type( data = initialisers(bias_idx)%data )
-    end if
-
     activation = activation_setup("none")
     call this%set_hyperparams( &
          num_filters = num_filters, &
@@ -777,9 +800,31 @@ contains
          use_bias = .true., &
          activation = activation, &
          verbose = verbose, &
-         kernel_initialiser = kernel_initialiser, &
-         bias_initialiser = bias_initialiser &
+         kernel_initialiser = no_initialiser, &
+         bias_initialiser = no_initialiser &
     )
+    call assign_data_initialiser( &
+         this%kernel_init, initialisers(weight_idx)%data)
+    if(use_bias)then
+       call assign_data_initialiser( &
+            this%bias_init, initialisers(bias_idx)%data)
+    end if
+
+  contains
+
+    subroutine assign_data_initialiser(dest, data)
+      class(base_init_type), allocatable, intent(inout) :: dest
+      real(real32), dimension(:), intent(in) :: data
+
+      if(allocated(dest)) deallocate(dest)
+      allocate(data_init_type :: dest)
+      select type(init => dest)
+      type is(data_init_type)
+         init%name = "data"
+         allocate(init%data(size(data)))
+         init%data = data
+      end select
+    end subroutine assign_data_initialiser
 
   end subroutine build_from_onnx_conv2d
 !###############################################################################
@@ -796,7 +841,7 @@ contains
     implicit none
 
     ! Arguments
-    class(conv2d_layer_type), intent(inout) :: this
+    class(conv2d_layer_type), intent(inout), target :: this
     !! Instance of the 2D convolutional layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -817,23 +862,23 @@ contains
     case default
        ptr => conv2d(input(1,1), this%params(1), this%stp, this%dil)
     end select
-    call this%z(1)%zero_grad()
-    call this%z(1)%assign_and_deallocate_source(ptr)
-    this%z(1)%is_temporary = .false.
-    ptr => add_bias(this%z(1), this%params(2), dim=3, dim_act_on_shape=.true.)
 
-    ! Apply activation function to activation
+    ! The bias and activation are a single graph node for the ReLU epilogue.
+    ! Every other activation keeps the existing bias-add and activation path.
     !---------------------------------------------------------------------------
-    call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+    if(this%use_bias .and. this%fused_actv == fused_relu)then
+       ptr => add_bias_relu(ptr, this%params(2), dim=3)
     else
-       call this%z(2)%zero_grad()
-       call this%z(2)%assign_and_deallocate_source(ptr)
-       this%z(2)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(2))
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+       ptr => add_bias(ptr, this%params(2), dim=3, dim_act_on_shape=.true.)
+       if(.not. this%activation%is_none)then
+          ptr => this%activation%apply(ptr)
+       end if
     end if
+
+    ! The output record absorbs the activation node, so its pre-activation
+    ! operand stays reachable for the reverse pass. No scratch record or
+    ! gradient reset is needed: the assignment replaces the old history.
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_conv2d

@@ -200,6 +200,9 @@ contains
        write(*,'("    Output shape: ",*(I0," x "))') this%output_shape
     end if
 
+    if(allocated(this%output)) deallocate(this%output)
+    allocate(this%output(1,1))
+
   end subroutine init_reshape
 !###############################################################################
 
@@ -473,7 +476,7 @@ contains
     implicit none
 
     ! Arguments
-    class(reshape_layer_type), intent(inout) :: this
+    class(reshape_layer_type), intent(inout), target :: this
     !! Instance of the reshape layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input array
@@ -484,7 +487,7 @@ contains
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
     ptr => reshape(input(1,1), this%output_shape)
-    call this%output(1,1)%assign_and_deallocate_source(ptr)
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_reshape

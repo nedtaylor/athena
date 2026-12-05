@@ -2,9 +2,10 @@
 [![Latest Release](https://img.shields.io/github/v/release/nedtaylor/athena?sort=semver)](https://github.com/nedtaylor/athena/releases "View on GitHub")
 [![status](https://joss.theoj.org/papers/7806cc51a998f872034abfe0bb24bc24/status.svg)](https://joss.theoj.org/papers/7806cc51a998f872034abfe0bb24bc24)
 [![Documentation Status](https://readthedocs.org/projects/athena/badge/?version=latest)](https://athena-fortran.readthedocs.io/en/latest/?badge=latest "athena ReadTheDocs")
-[![FPM](https://img.shields.io/badge/fpm-0.13.0-purple)](https://github.com/fortran-lang/fpm "View Fortran Package Manager")
-[![CMAKE](https://img.shields.io/badge/cmake-3.17.5-red)](https://github.com/Kitware/CMake/releases/tag/v3.17.5 "View cmake")
-[![GCC compatibility](https://img.shields.io/badge/gcc-15.2.0-green)](https://gcc.gnu.org/gcc-13/ "View GCC")
+[![FPM](https://img.shields.io/badge/fpm-0.13--0.14-purple)](https://github.com/fortran-lang/fpm "View Fortran Package Manager")
+[![CMAKE](https://img.shields.io/badge/cmake-3.17--4.1-red)](https://github.com/Kitware/CMake/releases/ "View cmake")
+[![GCC compatibility](https://img.shields.io/badge/gcc-15.2.0--16.2.0-green)](https://gcc.gnu.org/gcc-13/ "View GCC")
+[![Flang](https://img.shields.io/badge/flang-22--23-blue)](https://flang.llvm.org/ "View Flang")
 [![Coverage](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/nedtaylor/fd7c07c046ecc92d92eaf7bdcb78c4b5/raw/athena_coverage_main.json)](https://nedtaylor.github.io/athena/ "View coverage report")
 <!-- [![Downloads](https://img.shields.io/github/downloads/nedtaylor/athena/total)](https://github.com/nedtaylor/athena/releases "View on GitHub") -->
 
@@ -86,16 +87,15 @@ The library has the following dependencies:
 
 The library has been developed and tested using the following compilers:
 - gfortran -- gcc 15.2.0
+- gfortran -- gcc 16.2.0
+- gfortran -- gcc 14.3.0
 - ifort -- Intel 2021.10.0.20230609
 - ifx -- IntelLLVM 2025.2.0
 - flang -- Flang 22.1.1
+- flang -- Flang 23.1.7
 
 > **_NOTE:_**
 athena is known to be incompatible with all versions of the gfortran compiler below `14.3.0` due an error with order of calling of overloaded `final` procedures of derived types.
-
-#### Tested compilers
-The library has also been tested with and found to support the following libraries:
-- gfortran -- gcc 14.3
 
 ### Building with fpm
 
@@ -106,6 +106,37 @@ Run the following command in the repository main directory:
 ```bash
 fpm build --profile release
 ```
+
+athena always uses diffstruc's deterministic blocked reductions. OpenMP is
+what threads them; without `-fopenmp` the same blocked order is used but runs
+serially. For the threaded build pass the OpenMP flags to both stages:
+
+```bash
+fpm build --profile release --flag "-fopenmp" --link-flag "-fopenmp"
+```
+
+With a path dependency, add `--build-dir build/openmp` (or use the examples'
+`make lib-openmp` target) so `../diffstruc` is rebuilt with the same flags
+instead of reusing a cached non-OpenMP build.
+
+#### Thread configuration
+
+When OpenMP is enabled, diffstruc's kernels and athena's convolution/bias loops
+are both threaded. `configure_threads(config_threads, ctx, nthreads)` installs an
+explicit diffstruc context and applies `omp_set_num_threads`, so `get_num_threads`
+and diffstruc's `team_size` agree. Kernels call `effective_threads`, which uses
+the context count when one was requested and the runtime maximum otherwise;
+coreutils' `get_env_int` parses the environment. Precedence is `OMP_NUM_THREADS`
+(first entry of a comma list), the example's `num_threads` (MNIST reads it from
+`test_job.in`), the runtime maximum, then 1.
+
+`diffstruc` parallelises only work above 262144 elements
+(`diffstruc__parallel_min_elems`), so the PINN default `N_f = 1000` stays
+serial; use `PINN_N_F=8192` or larger. Threaded reductions may change summation
+order, so checks use a 1e-5 relative tolerance (1e-6 absolute near zero) rather
+than bitwise equality. The benchmark MNIST epoch reaches about 1.91x, while PINN
+stays near 1.09x because serial forward-over-reverse traversal dominates. See
+[benchmark/athena_threads](benchmark/athena_threads) for the full sweep.
 
 To build with the built-in Weights & Biases integration enabled, use the `wandb` feature:
 
@@ -131,9 +162,15 @@ Run the following commands in the directory containing _CMakeLists.txt_:
 ```bash
 mkdir build
 cd build
-cmake [-DCMAKE_BUILD_TYPE="Release"] ..
+cmake [-DCMAKE_BUILD_TYPE="Release"] [-DATHENA_USE_OPENMP=ON] ..
 make install
 ```
+
+`ATHENA_USE_OPENMP` and `ATHENA_USE_BLAS` default to `ON`. OpenMP is forwarded
+to the fetched diffstruc as `USE_OPENMP` (with `USE_BLAS=ON`), so the CMake
+build gets the BLAS kernels and threaded deterministic blocked reductions.
+Deterministic blocked reductions are always enabled; use
+`ATHENA_USE_OPENMP` to control threading.
 
 This will build the library in the build/ directory. All library files will then be found in:
 
@@ -220,8 +257,37 @@ To compile and run the examples, run the following commands in the directory con
 
 ```bash
 cd example/mnist
-make build optim [FC=FORTRAN-COMPILER]
-./bin/athena_test -f test_job.in
+make lib-openmp [FC=FORTRAN-COMPILER]
+make optim mp
+cd ../.. && ./example/mnist/bin/mnist
+```
+
+`make optomp` is a shortcut for `make lib-openmp` followed by
+`make optim mp`. The MNIST example reads `example/mnist/test_job.in`, which sets
+`num_threads = 8`; `OMP_NUM_THREADS` takes precedence. The PINN Burgers example
+takes its thread count and problem size from the environment:
+
+```bash
+cd example/pinn_burgers
+make lib-openmp [FC=FORTRAN-COMPILER]
+make optim mp
+cd ../.. && OMP_NUM_THREADS=8 PINN_N_F=8192 \
+   ./example/pinn_burgers/bin/pinn_burgers
+```
+
+Available PINN overrides are `PINN_N_F` (default 1000), `PINN_N_0` and
+`PINN_N_B` (default 200) and `PINN_EPOCHS` (default 100). Use `PINN_N_F=8192`
+or larger, and note that measurable scaling needs the dominant reductions to
+exceed diffstruc's 262144-element threshold.
+
+The same examples can be run through fpm, which starts them from the repository
+root. The dedicated build directory matches `make lib-openmp`:
+
+```bash
+OMP_NUM_THREADS=8 fpm run --example mnist --profile release \
+   --flag "-O3 -fopenmp" --link-flag "-fopenmp" --build-dir build/openmp
+OMP_NUM_THREADS=8 PINN_N_F=8192 fpm run --example pinn_burgers --profile release \
+   --flag "-O3 -fopenmp" --link-flag "-fopenmp" --build-dir build/openmp
 ```
 
 After the example program is compiled, the following directories will also exist:
@@ -254,6 +320,19 @@ Examples of how to use the `wandb-fortran` library for athena can be found in th
 - [example/wandb_pinn_burgers](example/wandb_pinn_burgers)
 
 Documentation for the `wandb-fortran` library can be found on the [docs](https://wandb-fortran.readthedocs.io/) website.
+
+
+Benchmarks
+----------
+The matched training-time comparison against neural-fortran and PyTorch is in
+[benchmark/athena_comparison](benchmark/athena_comparison). The dedicated
+`OMP_NUM_THREADS` sweep, including the kernel-vs-application scaling contrast,
+is in [benchmark/athena_threads](benchmark/athena_threads). On
+single-threaded published runs, athena was 6.0x faster than neural-fortran on
+dense MNIST and up to 16.0x faster for batched dense training, while
+neural-fortran was faster only for small batch-1 manual loops (the crossover is
+around 26K parameters). The benchmark README gives the protocol, CSV output
+schema and table/plot regeneration commands.
 
 
 API documentation
