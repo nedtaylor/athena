@@ -273,7 +273,7 @@ contains
           !---------------------------------------------------------------------
           loss => this%loss_eval(start_index, end_index)
           loss%is_temporary = .false.
-          call loss%grad_reverse(reset_graph=.true.)
+          call loss%grad_reverse()
 
 
           ! Compute loss and accuracy (for monitoring)

@@ -233,7 +233,7 @@ program pinn_chemical_example
         end do
         expected(1,1)%val = output(1,1)%val(:,s:s+batch_size-1)
         loss => loss_method%compute(predicted, expected)
-        call loss%grad_reverse(reset_graph=.true.)
+        call loss%grad_reverse()
         call network%update()
         ! have it print every 10 batch steps
         if(mod(s/batch_size,10) .eq. 0)then

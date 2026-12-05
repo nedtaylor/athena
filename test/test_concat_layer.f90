@@ -51,7 +51,7 @@ program test_concat_layer
      write(0,*) 'concat layer returned the wrong merged values'
   end if
 
-  call layer%output(1,1)%grad_reverse(reset_graph=.true.)
+  call layer%output(1,1)%grad_reverse()
 
   if(.not. associated(input_a(1,1)%grad) .or. &
        any(abs(input_a(1,1)%grad%val(:,1) - 1._real32) .gt. 1.e-6_real32))then

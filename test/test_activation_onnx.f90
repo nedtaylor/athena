@@ -35,7 +35,7 @@ program test_activation_onnx
   end if
 
   loss => output - 0._real32
-  call loss%grad_reverse(reset_graph=.true.)
+  call loss%grad_reverse()
   if(.not. associated(input%grad) .or. &
        any(abs(input%grad%val(:,1) - 1._real32) .gt. 1.e-6_real32))then
      success = .false.
@@ -79,7 +79,7 @@ program test_activation_onnx
      write(0,*) 'SELU activation returned the wrong forward values'
   end if
 
-  call output%grad_reverse(reset_graph=.true.)
+  call output%grad_reverse()
   expected_negative_grad = exp(-1._real32) * &
        1.7_real32 * 1.05_real32 * 1.5_real32
   if(.not. associated(input%grad) .or. &

@@ -1642,7 +1642,7 @@ contains
 
     call net%forward(net%input_array)
     loss => net%loss_eval(1, batch)
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
     call release_loss(loss)
     call net%update()
     call net%discard_forward_history()
@@ -1665,7 +1665,7 @@ contains
        do iter = 1, n_rev
           call net%forward(net%input_array)
           loss => net%loss_eval(1, batch)
-          call loss%grad_reverse(reset_graph=.true.)
+          call loss%grad_reverse()
           call release_loss(loss)
           call net%discard_forward_history()
        end do
@@ -1681,7 +1681,7 @@ contains
        do iter = 1, n_rev
           call net%forward(net%input_array)
           loss => net%loss_eval(1, batch)
-          call loss%grad_reverse(reset_graph=.true.)
+          call loss%grad_reverse()
           call release_loss(loss)
           call net%update()
           call net%discard_forward_history()

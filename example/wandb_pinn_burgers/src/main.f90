@@ -237,7 +237,7 @@ program pinn_burgers_example
      loss => loss_func(network)
 
      ! backward pass
-     call loss%grad_reverse(reset_graph=.false.)
+     call loss%grad_reverse()
 
      ! update learnable parameters
      call network%update()
