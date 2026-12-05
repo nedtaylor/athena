@@ -90,7 +90,7 @@ endif()
 CPMAddPackage(
   NAME coreutils
   GITHUB_REPOSITORY nedtaylor/coreutils
-  GIT_TAG development
+  VERSION 0.2.0
 )
 CPMAddPackage(
   NAME diffstruc
