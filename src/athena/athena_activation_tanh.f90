@@ -13,7 +13,7 @@ module athena__activation_tanh
   !! Properties: Smooth, bounded \([-1,1]\), zero-centered, saturates for large \(|x|\)
   !! Preferred over sigmoid in many cases due to zero-centering
   use coreutils, only: real32, print_warning
-  use diffstruc, only: array_type, operator(*), tanh
+  use diffstruc, only: array_type, operator(*), tanhf
   use athena__misc_types, only: base_actv_type
   use athena__misc_types, only: onnx_attribute_type
   implicit none
@@ -191,9 +191,9 @@ contains
     !! Activated output values
 
     if(this%apply_scaling)then
-       output => tanh(val) * this%scale
+       output => tanhf(val) * this%scale
     else
-       output => tanh(val)
+       output => tanhf(val)
     end if
   end function apply_tanh
 !###############################################################################
