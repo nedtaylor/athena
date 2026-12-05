@@ -3,7 +3,7 @@
 [![status](https://joss.theoj.org/papers/7806cc51a998f872034abfe0bb24bc24/status.svg)](https://joss.theoj.org/papers/7806cc51a998f872034abfe0bb24bc24)
 [![Documentation Status](https://readthedocs.org/projects/athena/badge/?version=latest)](https://athena-fortran.readthedocs.io/en/latest/?badge=latest "athena ReadTheDocs")
 [![FPM](https://img.shields.io/badge/fpm-0.13--0.14-purple)](https://github.com/fortran-lang/fpm "View Fortran Package Manager")
-[![CMAKE](https://img.shields.io/badge/cmake-3.17--4.1-red)](https://github.com/Kitware/CMake/releases/tag/v3.17.5 "View cmake")
+[![CMAKE](https://img.shields.io/badge/cmake-3.17--4.1-red)](https://github.com/Kitware/CMake/releases/ "View cmake")
 [![GCC compatibility](https://img.shields.io/badge/gcc-15.2.0--16.2.0-green)](https://gcc.gnu.org/gcc-13/ "View GCC")
 [![Flang](https://img.shields.io/badge/flang-22--23-blue)](https://flang.llvm.org/ "View Flang")
 [![Coverage](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/nedtaylor/fd7c07c046ecc92d92eaf7bdcb78c4b5/raw/athena_coverage_main.json)](https://nedtaylor.github.io/athena/ "View coverage report")
@@ -88,6 +88,7 @@ The library has the following dependencies:
 The library has been developed and tested using the following compilers:
 - gfortran -- gcc 15.2.0
 - gfortran -- gcc 16.2.0
+- gfortran -- gcc 14.3.0
 - ifort -- Intel 2021.10.0.20230609
 - ifx -- IntelLLVM 2025.2.0
 - flang -- Flang 22.1.1
@@ -95,10 +96,6 @@ The library has been developed and tested using the following compilers:
 
 > **_NOTE:_**
 athena is known to be incompatible with all versions of the gfortran compiler below `14.3.0` due an error with order of calling of overloaded `final` procedures of derived types.
-
-#### Tested compilers
-The library has also been tested with and found to support the following libraries:
-- gfortran -- gcc 14.3
 
 ### Building with fpm
 
