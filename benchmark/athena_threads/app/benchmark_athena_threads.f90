@@ -139,7 +139,7 @@ contains
        loss => sum(graph)
        t2 = wall_clock()
        loss%is_temporary = .false.
-       call loss%grad_reverse(reset_graph=.true.)
+       call loss%grad_reverse()
        t3 = wall_clock()
        chk = x%grad%val(1,1) + x%grad%val(n,samples)
        call loss%nullify_graph()

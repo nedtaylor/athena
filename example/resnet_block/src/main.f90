@@ -65,7 +65,7 @@ contains
     output_data => net%forward_eval(input_data)
     loss => output_data(1,1) - 1.0_real32  ! Dummy target for testing
     loss%is_temporary = .false.
-    call loss%grad_reverse(reset_graph=.true.)
+    call loss%grad_reverse()
 
     ! Update the network (dummy update for testing)
     call net%update()

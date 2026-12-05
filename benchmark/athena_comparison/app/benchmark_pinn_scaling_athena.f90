@@ -87,7 +87,7 @@ program benchmark_pinn_scaling_athena
           t0 = wall_time()
           do epoch = 1, pinn_epochs
              loss => pinn_loss(net)
-             call loss%grad_reverse(reset_graph=.false.)
+             call loss%grad_reverse()
              call net%update()
              final_loss = loss%val(1,1)
              call loss%release_expression()
