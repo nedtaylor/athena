@@ -304,7 +304,7 @@ module athena__network
      end subroutine set_param_segments
 
      !! Interface for recursively setting the parameter segments for the network
-     module recursive subroutine set_param_segments_container( &
+     recursive module subroutine set_param_segments_container( &
           this, container, seg_count, e_idx, depth, path &
      )
        !! Recursively set the parameter segments for the network

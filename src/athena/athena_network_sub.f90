@@ -1374,7 +1374,7 @@ contains
 
   end subroutine set_param_segments
 !-------------------------------------------------------------------------------
-  module recursive subroutine set_param_segments_container( &
+  recursive module subroutine set_param_segments_container( &
        this, container, seg_count, e_idx, depth, path &
   )
     !! Recursive implementation that fills parameter segments
