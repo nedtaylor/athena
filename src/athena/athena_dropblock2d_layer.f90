@@ -595,7 +595,7 @@ contains
 
 
 !###############################################################################
-  module function get_attributes_dropblock2d(this) result(attributes)
+  function get_attributes_dropblock2d(this) result(attributes)
     !! Get ONNX metadata attributes for the 2D dropblock layer
     implicit none
 
