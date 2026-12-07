@@ -166,11 +166,12 @@ cmake [-DCMAKE_BUILD_TYPE="Release"] [-DATHENA_USE_OPENMP=ON] ..
 make install
 ```
 
-`ATHENA_USE_OPENMP` and `ATHENA_USE_BLAS` default to `ON`. OpenMP is forwarded
-to the fetched diffstruc as `USE_OPENMP` (with `USE_BLAS=ON`), so the CMake
-build gets the BLAS kernels and threaded deterministic blocked reductions.
-Deterministic blocked reductions are always enabled; use
-`ATHENA_USE_OPENMP` to control threading.
+`ATHENA_USE_OPENMP` and `ATHENA_USE_BLAS` default to `ON` and are used when the
+corresponding libraries are available. If BLAS or OpenMP Fortran support cannot
+be found, CMake falls back to generic/serial kernels and prints a warning
+instead of failing configuration. Deterministic blocked reductions are always
+enabled; pass `-DATHENA_USE_OPENMP=OFF -DATHENA_USE_BLAS=OFF` to disable both
+explicitly.
 
 This will build the library in the build/ directory. All library files will then be found in:
 

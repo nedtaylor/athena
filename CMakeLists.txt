@@ -73,17 +73,31 @@ include(cmake/CPM.cmake)
 
 # Performance options forwarded to the diffstruc dependency. Deterministic
 # blocked reductions are always enabled; OpenMP is what threads them.
-option(ATHENA_USE_BLAS "Use BLAS in diffstruc" ON)
-option(ATHENA_USE_OPENMP "Enable OpenMP in Athena and diffstruc" ON)
-if(ATHENA_USE_BLAS)
+# Both options default to ON but fall back gracefully when the dependency is
+# unavailable, so a plain CMake build does not require BLAS or OpenMP.
+option(ATHENA_USE_BLAS "Use BLAS in diffstruc when available" ON)
+option(ATHENA_USE_OPENMP "Enable OpenMP in athena and diffstruc when available" ON)
+
+find_package(BLAS QUIET)
+find_package(OpenMP QUIET)
+
+if(ATHENA_USE_BLAS AND BLAS_FOUND)
   set(USE_BLAS ON CACHE BOOL "Use BLAS in diffstruc" FORCE)
 else()
+  if(ATHENA_USE_BLAS)
+    message(WARNING "BLAS not found; building diffstruc with generic kernels")
+  endif()
   set(USE_BLAS OFF CACHE BOOL "Use BLAS in diffstruc" FORCE)
+  set(ATHENA_USE_BLAS OFF CACHE BOOL "Use BLAS in diffstruc when available" FORCE)
 endif()
-if(ATHENA_USE_OPENMP)
+if(ATHENA_USE_OPENMP AND OpenMP_Fortran_FOUND)
   set(USE_OPENMP ON CACHE BOOL "Use OpenMP in diffstruc" FORCE)
 else()
+  if(ATHENA_USE_OPENMP)
+    message(WARNING "OpenMP Fortran support not found; building serially")
+  endif()
   set(USE_OPENMP OFF CACHE BOOL "Use OpenMP in diffstruc" FORCE)
+  set(ATHENA_USE_OPENMP OFF CACHE BOOL "Enable OpenMP in athena and diffstruc" FORCE)
 endif()
 
 # add dependencies
@@ -229,12 +243,11 @@ set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} ${PPFLAGS}")
 # create the library
 add_library(${PROJECT_NAME} STATIC ${ALL_SOURCES})
 
-# Athena's own !$omp directives (SIMD and the opt-in conv sample loop) need the
+# athena's own !$omp directives (SIMD and the opt-in conv sample loop) need the
 # OpenMP compile flag as well; the dependency only provides the runtime.
 if(ATHENA_USE_OPENMP)
-  find_package(OpenMP REQUIRED)
   target_link_libraries(${PROJECT_NAME} OpenMP::OpenMP_Fortran)
-  message(STATUS "Athena OpenMP enabled")
+  message(STATUS "athena OpenMP enabled")
 endif()
 
 set(MODULE_DIR ${CMAKE_BUILD_PREFIX}/mod)
