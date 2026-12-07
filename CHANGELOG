@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## Added
+### Added
 - Added fused bias-plus-activation operations to speed up forward and backward passes for fully connected and 2D convolutional layers
 - Added layer container support in the form of block_layer_type, which allows for the construction of arbitrary layer sequences and sub-networks
-- Added softplus activation function
-- Added bencmarks/ directory to compare with other frameworks, including neural-fortran and PyTorch
+- Added softplus activation function with configurable beta and threshold
+- Added benchmark/ directory to compare with other frameworks, including neural-fortran and PyTorch
 - Added thread handling
 - Added layer-specific booleans defining whether a layer is writeable via in athena format or ONNX format
 - Added batchnorm0d_layer_type, which handles rank-0 channel data (still possible using batchnorm1d_layer_type, but this is more efficient)
