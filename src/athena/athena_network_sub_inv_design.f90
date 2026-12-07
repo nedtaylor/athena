@@ -161,9 +161,12 @@ contains
     if(this%use_graph_input)then
        num_samples = size(x_init, dim=2)
        num_x = size(x_init(1,1)%val) ! vertex features
-       ! determine if edge features are used by checking the output shape of the input layer
-       if(size(this%model(this%root_vertices(1))%layer%output_shape,dim=1).eq.2)then
-          use_edge_features = .true.
+       ! determine whether the caller supplied edge features on a second row
+       use_edge_features = .false.
+       if(size(x_init,1).gt.1)then
+          use_edge_features = x_init(2,1)%allocated
+       end if
+       if(use_edge_features)then
           num_x = num_x + size(x_init(2,1)%val) ! edge features
        end if
     else
@@ -174,7 +177,14 @@ contains
           end do
        end do
     end if
-    x_opt = x_init
+    do j = 1, size(x_init,2)
+       do i = 1, size(x_init,1)
+          call x_opt(i,j)%allocate( &
+               array_shape=[x_init(i,j)%shape, size(x_init(i,j)%val, dim=2)] &
+          )
+          x_opt(i,j) = x_init(i,j)
+       end do
+    end do
     if(num_samples.gt.1)then
        call stop_program( &
             "inverse_design_array_2d: batch size greater than 1 not supported" &
@@ -228,7 +238,7 @@ contains
     do step = 1, steps
 
        ! Forward pass with current x
-       call this%forward(x_opt)
+       call this%forward(x_opt, input_requires_grad=.true.)
 
        ! Enable gradient tracking on the input layer output
        if(this%use_graph_input)then
@@ -265,7 +275,7 @@ contains
                 itmp1 = itmp1 + num_elements - 1
              end do
              if(use_edge_features)then
-                num_elements = size(x_opt(1,1)%val, dim=1)
+                num_elements = size(x_opt(2,1)%val, dim=1)
                 do i = 1, size(x_opt(2,1)%val, dim=2)
                    itmp1 = itmp1 + 1
                    x_grad(itmp1:itmp1+num_elements-1) = &
