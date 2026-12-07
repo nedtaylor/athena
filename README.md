@@ -325,15 +325,11 @@ Documentation for the `wandb-fortran` library can be found on the [docs](https:/
 
 Benchmarks
 ----------
-The matched training-time comparison against neural-fortran and PyTorch is in
-[benchmark/athena_comparison](benchmark/athena_comparison). The dedicated
-`OMP_NUM_THREADS` sweep, including the kernel-vs-application scaling contrast,
-is in [benchmark/athena_threads](benchmark/athena_threads). On
-single-threaded published runs, athena was 6.0x faster than neural-fortran on
-dense MNIST and up to 16.0x faster for batched dense training, while
-neural-fortran was faster only for small batch-1 manual loops (the crossover is
-around 26K parameters). The benchmark README gives the protocol, CSV output
-schema and table/plot regeneration commands.
+The matched training-time comparison against neural-fortran and PyTorch is in [benchmark/athena_comparison](benchmark/athena_comparison).
+The dedicated `OMP_NUM_THREADS` sweep, including the kernel-vs-application scaling contrast, is in [benchmark/athena_threads](benchmark/athena_threads).
+On single-threaded published runs on an Apple M2 Pro with gfortran 15.2 and `OMP_NUM_THREADS=1`, athena was 6.0x faster than neural-fortran on dense MNIST and up to 26.7x faster for batched dense training,
+while neural-fortran was faster only for small batch-1 manual loops (the crossover is around 26K parameters).
+The benchmark README gives the protocol, CSV output schema and table/plot regeneration commands.
 
 
 API documentation
