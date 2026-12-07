@@ -1124,7 +1124,8 @@ contains
                 case(.true.)
                    ! decoupled weight decay (AdamW)
                    param = param - learning_rate * regulariser%l2 * param
-                   param = param - learning_rate * ( m_hat / (sqrt(v_hat) + this%epsilon) )
+                   param = param - learning_rate * &
+                        ( m_hat / (sqrt(v_hat) + this%epsilon) )
                 case(.false.)
                    ! classical L2 regularisation (included in gradient)
                    param = param - learning_rate * ( &

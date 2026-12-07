@@ -95,7 +95,7 @@ CPMAddPackage(
 CPMAddPackage(
   NAME diffstruc
   GITHUB_REPOSITORY nedtaylor/diffstruc
-  GIT_TAG reference_count
+  GIT_TAG development
 )
 CPMAddPackage(
   NAME graphstruc

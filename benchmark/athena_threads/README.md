@@ -83,7 +83,7 @@ specifically for thread scaling.
 
 `--n` and `--samples` default to `4096` and `1024`; the sweep uses the portable
 8M-element case `8192 x 1024`. Each iteration builds `x*y + x`, squares it,
-sums it, runs `grad_reverse` with `reset_graph=.true.`, reads a checksum from
+sums it, runs `grad_reverse`, reads a checksum from
 `x%grad`, and tears the graph down. The program also prints the forward, sum,
 reverse and teardown medians, which show where the scaling goes.
 
