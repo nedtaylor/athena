@@ -30,7 +30,7 @@ contains
     implicit none
 
     write(*,'("ATHENA: &
-         &Adaptive Training for High Efficiency Neural Network Applications")')
+         &Adaptive Training for High Efficiency Neural network Applications")')
     write(*,'(" version: ",A)') athena__version__
     write(*,'(" (build ",A,1X,A,")")') __DATE__, __TIME__
 
