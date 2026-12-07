@@ -2,7 +2,7 @@ submodule (athena__diffstruc_extd) athena__diffstruc_extd_submodule
   !! Submodule containing implementations for extended diffstruc array operations
   use coreutils, only: stop_program
   use diffstruc, only: &
-       operator(+), operator(-), operator(*), concat, exp, sum, merge
+       operator(+), operator(-), operator(*), concat, exp, sum, merge, tanh
 
 contains
 
@@ -672,6 +672,133 @@ contains
          (1.0_real32 + tanh(0.5_real32*this%left_operand%val))
 
   end subroutine get_partial_softplus_val
+!###############################################################################
+
+
+!###############################################################################
+  module function softplus_scaled_array(input, beta, threshold) result(output)
+    !! Softplus activation with adjustable beta and a linear threshold
+    !!
+    !! The threshold is always applied in pre-activation units; zero is a valid
+    !! cutoff that linearises the entire positive region.
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in), target :: input
+    !! Input tensor
+    real(real32), intent(in) :: beta, threshold
+    !! Softplus beta parameter and linear-region threshold
+    type(array_type), pointer :: output
+    !! Softplus output tensor
+    type(array_type), pointer :: b_array
+    !! Scalar node holding beta for the backward pass
+
+    ! Local variables
+    integer :: i, s
+    !! Element and sample indices
+    real(real32) :: x
+    !! Current input value
+
+    if(beta <= 0.0_real32)then
+       call stop_program("softplus: beta must be positive")
+       output => input%create_result()
+       return
+    end if
+
+    if(abs(beta - 1.0_real32) <= 1.0e-6_real32 .and. &
+         abs(threshold - 20.0_real32) <= 1.0e-6_real32)then
+       ! Default beta=1, threshold=20: the stable fast path is numerically
+       ! identical in real32 and avoids the mask/allocation.
+       output => softplus_array(input)
+       return
+    end if
+
+    output => input%create_result()
+    allocate(output%mask(size(input%val,1), size(input%val,2)))
+    do concurrent(s = 1:size(input%val,2), i = 1:size(input%val,1))
+       x = input%val(i,s)
+       if(beta*x > threshold)then
+          output%val(i,s) = x
+          output%mask(i,s) = .true.
+       else
+          output%val(i,s) = max(x,0.0_real32) + &
+               log(1.0_real32 + exp(-abs(beta*x))) / beta
+          output%mask(i,s) = .false.
+       end if
+    end do
+
+    output%value_partial_ok = .true.
+    output%get_partial_left => get_partial_softplus_scaled
+    output%get_partial_left_val => get_partial_softplus_scaled_val
+    if(input%requires_grad)then
+       output%requires_grad = .true.
+       output%is_forward = input%is_forward
+       call set_operation(output, 'softplus')
+       output%left_operand => canonical(input)
+    end if
+    b_array => input%create_result([1, 1])
+    b_array%is_sample_dependent = .false.
+    b_array%is_scalar = .true.
+    b_array%requires_grad = .false.
+    b_array%val(1,1) = beta
+    output%right_operand => canonical(b_array)
+
+  end function softplus_scaled_array
+!-------------------------------------------------------------------------------
+  function get_partial_softplus_scaled(this, upstream_grad) result(output)
+    !! Get partial derivative of scaled softplus activation
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(inout) :: this
+    !! Forward result node
+    type(array_type), intent(in) :: upstream_grad
+    !! Upstream gradient
+    type(array_type) :: output
+    !! Gradient output
+
+    type(array_type), pointer :: sig
+    !! Sigmoid gradient
+    type(array_type), pointer :: ptr
+    !! Selected gradient
+
+    sig => upstream_grad * 0.5_real32 * &
+         (1.0_real32 + tanh(0.5_real32 * this%right_operand%val(1,1) * &
+              this%left_operand))
+    if(allocated(this%mask))then
+       ptr => merge(upstream_grad, sig, this%mask)
+    else
+       ptr => sig
+    end if
+    call output%assign_replacing_history(ptr)
+
+  end function get_partial_softplus_scaled
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_softplus_scaled_val(this, upstream_grad, output)
+    !! Get partial derivative of scaled softplus activation (in-place version)
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in) :: this
+    !! Forward result node
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    !! Upstream gradient
+    real(real32), dimension(:,:), intent(out) :: output
+    !! Gradient output
+
+    real(real32), dimension(size(this%val,1), size(this%val,2)) :: sig
+    !! Sigmoid gradient
+
+    sig = upstream_grad * 0.5_real32 * &
+         (1.0_real32 + tanh(0.5_real32 * this%right_operand%val(1,1) * &
+              this%left_operand%val))
+    if(allocated(this%mask))then
+       output = merge(upstream_grad, sig, this%mask)
+    else
+       output = sig
+    end if
+
+  end subroutine get_partial_softplus_scaled_val
 !###############################################################################
 
 

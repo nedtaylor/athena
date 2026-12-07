@@ -33,12 +33,12 @@ program test_activation_layer
 
   class(base_actv_type), allocatable :: activation
   class(base_actv_type), allocatable :: actv
-  character(10), dimension(11) :: activation_functions
+  character(10), dimension(12) :: activation_functions
 
   activation_functions= [ &
        "none      ", "linear    ", "relu      ", "leaky_relu", &
        "sigmoid   ", "tanh      ", "swish     ", "softmax   ", &
-       "gaussian  ", "piecewise ", "selu      " ]
+       "gaussian  ", "piecewise ", "selu      ", "softplus  " ]
 
 !-------------------------------------------------------------------------------
 ! Initialise random number generator with a seed

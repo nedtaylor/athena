@@ -1250,10 +1250,10 @@ contains
 
     logical, intent(inout) :: success
 
-    integer, parameter :: N_ACTS = 10
+    integer, parameter :: N_ACTS = 11
     character(len=12), parameter :: NAMES(N_ACTS) = [character(len=12) :: &
          "gaussian", "leaky_relu", "linear", "piecewise", "selu", &
-         "sigmoid", "swish", "tanh", "relu", "softmax"]
+         "sigmoid", "swish", "tanh", "relu", "softmax", "softplus"]
     integer :: i
 
     do i = 1, N_ACTS
@@ -1376,7 +1376,7 @@ contains
        fails = fails + 1
        if(fails <= 5) &
             write(0,'("grad mismatch ",A," ",A,&
-            &" analytic=",E12.4," numeric=",E12.4)') &
+                 &" analytic=",E12.4," numeric=",E12.4)') &
             trim(layer_name), trim(item), analytic, numeric
     end if
 

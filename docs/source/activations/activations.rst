@@ -17,6 +17,7 @@ The athena library provides a variety of commonly used activation functions.
    sigmoid
    tanh
    softmax
+   softplus
    swish
    selu
    none

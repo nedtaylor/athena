@@ -137,6 +137,12 @@ module athena__diffstruc_extd
        class(array_type), intent(in), target :: input
        type(array_type), pointer :: output
      end function softplus_array
+
+     module function softplus_scaled_array(input, beta, threshold) result(output)
+       class(array_type), intent(in), target :: input
+       real(real32), intent(in) :: beta, threshold
+       type(array_type), pointer :: output
+     end function softplus_scaled_array
   end interface
 !-------------------------------------------------------------------------------
 
