@@ -65,6 +65,22 @@ jobs:
         compiler: ${{ matrix.compiler }}
         version: ${{ matrix.version }}
 
+    - name: Pin macOS gcc to the requested version
+      if: matrix.os == 'macos-latest' && matrix.compiler == 'gcc'
+      shell: bash
+      run: |
+        # setup-fortran installs the requested keg but exports the unversioned
+        # `gfortran`; on Apple Silicon the resolver prefers Homebrew's rolling
+        # /opt/homebrew/bin/gfortran, so pin FC to the versioned keg binary.
+        version="${{ matrix.version }}"
+        prefix="$(brew --prefix "gcc@${version}")"
+        if [ ! -x "$prefix/bin/gfortran-${version}" ]; then
+          echo "::error::Expected gfortran-${version} in $prefix/bin"
+          exit 1
+        fi
+
+        echo "FC=$prefix/bin/gfortran-${version}" >> "$GITHUB_ENV"
+
     - name: Normalise compiler environment
       shell: bash
       run: |
@@ -72,6 +88,18 @@ jobs:
         if [ -z "$compiler" ]; then
           echo "Fortran compiler was not configured" >&2
           exit 1
+        fi
+
+        if [ "${{ matrix.compiler }}" = "gcc" ]; then
+          reported="$("$compiler" -dumpfullversion -dumpversion)"
+          case "$reported" in
+            "${{ matrix.version }}"|"${{ matrix.version }}".*)
+              ;;
+            *)
+              echo "::error::Requested gcc ${{ matrix.version }}, but $compiler reports $reported"
+              exit 1
+              ;;
+          esac
         fi
 
         echo "FC=$compiler" >> "$GITHUB_ENV"

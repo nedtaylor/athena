@@ -26,13 +26,14 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Build and test (${{ matrix.os }}, ${{ matrix.build_type }}, gcc-15)
+    name: Build and test (${{ matrix.os }}, ${{ matrix.build_type }}, gcc-${{ matrix.gcc }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
         build_type: [Release, Debug]
+        gcc: [15]
     steps:
       - name: checkout repo
         uses: actions/checkout@v6
@@ -93,7 +94,24 @@ jobs:
         id: setup-fortran
         with:
           compiler: gcc
-          version: 15
+          version: ${{ matrix.gcc }}
+
+      - name: Pin macOS gcc to the requested version
+        if: matrix.os == 'macos-latest' && github.actor != 'nektos/act'
+        shell: bash
+        run: |
+          # setup-fortran installs the requested keg but exports the unversioned
+          # `gfortran`; on Apple Silicon the resolver prefers Homebrew's rolling
+          # /opt/homebrew/bin/gfortran, so pin FC/GCOV to the versioned keg.
+          version="${{ matrix.gcc }}"
+          prefix="$(brew --prefix "gcc@${version}")"
+          if [ ! -x "$prefix/bin/gfortran-${version}" ] || [ ! -x "$prefix/bin/gcov-${version}" ]; then
+            echo "::error::Expected gfortran-${version} and gcov-${version} in $prefix/bin"
+            exit 1
+          fi
+
+          echo "FC=$prefix/bin/gfortran-${version}" >> "$GITHUB_ENV"
+          echo "GCOV=$prefix/bin/gcov-${version}" >> "$GITHUB_ENV"
 
       - name: Normalise compiler environment
         if: github.actor != 'nektos/act'
@@ -104,6 +122,16 @@ jobs:
             echo "Fortran compiler was not configured" >&2
             exit 1
           fi
+
+          reported="$("$compiler" -dumpfullversion -dumpversion)"
+          case "$reported" in
+            "${{ matrix.gcc }}"|"${{ matrix.gcc }}".*)
+              ;;
+            *)
+              echo "::error::Requested gcc ${{ matrix.gcc }}, but $compiler reports $reported"
+              exit 1
+              ;;
+          esac
 
           compiler_dir="$(dirname "$compiler")"
           compiler_name="$(basename "$compiler")"
