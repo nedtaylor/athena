@@ -174,11 +174,11 @@ contains
 
   end subroutine allocate_list_of_layer_types
 
-  module subroutine register_layer_type(name, read_ptr, status)
+  module subroutine register_layer_type(name, read_fnc, status)
     !! Register a layer type at runtime
     implicit none
     character(*), intent(in) :: name
-    procedure(read_layer), pointer :: read_ptr
+    procedure(read_layer) :: read_fnc
     integer, optional, intent(out) :: status
 
     ! Local variables
@@ -189,8 +189,6 @@ contains
     status_ = 0
     if(len_trim(name).eq.0)then
        status_ = -2
-    elseif(.not.associated(read_ptr))then
-       status_ = -1
     end if
     if(status_.ne.0)then
        if(present(status)) status = status_
@@ -211,7 +209,7 @@ contains
     else
        list_of_layer_types = [ &
             list_of_layer_types, &
-            read_layer_container(trim(name), read_ptr) &
+            read_layer_container(trim(name), read_fnc) &
        ]
     end if
 
@@ -258,11 +256,11 @@ contains
 
   end subroutine allocate_list_of_onnx_layer_creators
 
-  module subroutine register_onnx_layer_creator(op_type, create_ptr, status)
+  module subroutine register_onnx_layer_creator(op_type, create_fnc, status)
     !! Register an ONNX layer creator at runtime
     implicit none
     character(*), intent(in) :: op_type
-    procedure(create_from_onnx_layer), pointer :: create_ptr
+    procedure(create_from_onnx_layer) :: create_fnc
     integer, optional, intent(out) :: status
 
     ! Local variables
@@ -273,8 +271,6 @@ contains
     status_ = 0
     if(len_trim(op_type).eq.0)then
        status_ = -2
-    elseif(.not.associated(create_ptr))then
-       status_ = -1
     end if
     if(status_.ne.0)then
        if(present(status)) status = status_
@@ -296,7 +292,7 @@ contains
     else
        list_of_onnx_layer_creators = [ &
             list_of_onnx_layer_creators, &
-            onnx_create_layer_container(trim(op_type), create_ptr) &
+            onnx_create_layer_container(trim(op_type), create_fnc) &
        ]
     end if
 
@@ -341,11 +337,11 @@ contains
   end subroutine allocate_list_of_onnx_meta_layer_creators
 
   module subroutine register_onnx_meta_layer_creator( &
-       layer_subtype, create_ptr, status)
+       layer_subtype, create_fnc, status)
     !! Register an ONNX metadata layer creator at runtime
     implicit none
     character(*), intent(in) :: layer_subtype
-    procedure(create_gnn_from_onnx_layer), pointer :: create_ptr
+    procedure(create_gnn_from_onnx_layer) :: create_fnc
     integer, optional, intent(out) :: status
 
     ! Local variables
@@ -356,8 +352,6 @@ contains
     status_ = 0
     if(len_trim(layer_subtype).eq.0)then
        status_ = -2
-    elseif(.not.associated(create_ptr))then
-       status_ = -1
     end if
     if(status_.ne.0)then
        if(present(status)) status = status_
@@ -381,7 +375,7 @@ contains
        list_of_onnx_meta_layer_creators = [ &
             list_of_onnx_meta_layer_creators, &
             onnx_meta_create_layer_container( &
-                 trim(layer_subtype), create_ptr) &
+                 trim(layer_subtype), create_fnc) &
        ]
     end if
 

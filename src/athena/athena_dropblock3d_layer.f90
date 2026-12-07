@@ -602,7 +602,7 @@ contains
 
 
 !###############################################################################
-  module function get_attributes_dropblock3d(this) result(attributes)
+  function get_attributes_dropblock3d(this) result(attributes)
     !! Get ONNX metadata attributes for the 3D dropblock layer
     implicit none
 

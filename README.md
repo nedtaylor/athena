@@ -112,9 +112,10 @@ what threads them; without `-fopenmp` the same blocked order is used but runs
 serially. For the threaded build pass the OpenMP flags to both stages:
 
 ```bash
-fpm build --profile release --flag "-fopenmp" --link-flag "-fopenmp"
+fpm build --profile release --flag "-fopenmp -O3" --link-flag "-fopenmp -O3"
 ```
 
+Ignoring the `-O3` flag causes flang and ifx to compile the library with much slower optimisation than gfortran, which defaults to `-O2` for fpm builds.
 With a path dependency, add `--build-dir build/openmp` (or use the examples'
 `make lib-openmp` target) so `../diffstruc` is rebuilt with the same flags
 instead of reusing a cached non-OpenMP build.
