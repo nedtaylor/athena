@@ -141,13 +141,13 @@ contains
   subroutine check_malformed_metadata(self, success)
     character(*), intent(in) :: self
     logical, intent(inout) :: success
-    integer :: exitstat
+    integer :: exitstat, cmdstat
     character(*), parameter :: log_file = "test_onnx_dropblock_malformed.log"
 
     call delete_if_exists(log_file)
     call execute_command_line( &
          "'"//trim(self)//"' malformed > "//log_file//" 2>&1", &
-         exitstat=exitstat)
+         exitstat=exitstat, cmdstat=cmdstat)
     call require(exitstat.ne.0, &
          "malformed dropblock metadata did not fail", success)
     call require(file_contains(log_file, "dropblock metadata has invalid rate"), &
