@@ -45,13 +45,15 @@ module athena__activation_leaky_relu
 contains
 
 !###############################################################################
-  function initialise(scale, attributes) result(activation)
+  function initialise(scale, alpha, attributes) result(activation)
     !! Initialise a leaky ReLU activation function
     implicit none
 
     ! Arguments
     real(real32), intent(in), optional :: scale
     !! Optional scale factor for activation output
+    real(real32), intent(in), optional :: alpha
+    !! Optional negative-region slope
     type(onnx_attribute_type), dimension(:), intent(in), optional :: attributes
     !! Optional array of ONNX attributes
     type(leaky_relu_actv_type) :: activation
@@ -64,6 +66,7 @@ contains
     if(abs(activation%scale-1._real32) .gt. 1.e-6_real32)then
        activation%apply_scaling = .true.
     end if
+    if(present(alpha)) activation%alpha = alpha
 
     if(present(attributes))then
        call activation%apply_attributes(attributes)

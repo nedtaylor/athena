@@ -1146,7 +1146,8 @@ contains
             this%activation%name, &
             nodes, num_nodes, max_nodes, &
             inits, num_inits, max_inits, &
-            cur_vertex_name &
+            cur_vertex_name, &
+            this%activation &
        )
     end do
 
@@ -1200,7 +1201,7 @@ contains
        prefix, t, nv_in, ne_in, nv_out, &
        min_degree, max_degree, weight_data, activation_name, &
        nodes, num_nodes, max_nodes, &
-       inits, num_inits, max_inits, vertex_out)
+       inits, num_inits, max_inits, vertex_out, activation)
     !! Emit ONNX nodes for one Duvenaud message passing time step.
     use athena__onnx_utils, only: emit_node, emit_constant_int64, &
          emit_activation_node
@@ -1222,6 +1223,8 @@ contains
     integer, intent(inout) :: num_inits
     integer, intent(in) :: max_inits
     character(128), intent(out) :: vertex_out
+    class(base_actv_type), intent(in) :: activation
+    !! Activation supplying standard ONNX attributes
 
     ! Local variables
     character(128) :: tp, tmp1, tmp2, tmp3
@@ -1295,7 +1298,7 @@ contains
     ! --- Step 6: Activation ---
     if(trim(activation_name) .ne. 'none')then
        call emit_activation_node(activation_name, trim(tp)//'_sq', &
-            trim(sq_out), nodes, num_nodes, max_nodes)
+            trim(sq_out), nodes, num_nodes, max_nodes, activation=activation)
        vertex_out = trim(nodes(num_nodes)%outputs(1))
     else
        vertex_out = trim(sq_out)

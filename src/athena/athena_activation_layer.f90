@@ -476,6 +476,16 @@ contains
     integer :: verbose_ = 0
     !! Verbosity level
 
+    if(.not.allocated(this%activation)) return
+    if(allocated(node%attributes))then
+       if(size(node%attributes) > 0)then
+          ! Apply both standard ONNX attributes and athena-specific Tier 3
+          ! parameters (scale, beta, threshold, mu, sigma, gradient, limit,
+          ! etc.) carried on the node.
+          call this%activation%apply_attributes(node%attributes)
+       end if
+    end if
+
   end subroutine build_from_onnx_actv
 !###############################################################################
 
