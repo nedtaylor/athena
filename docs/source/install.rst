@@ -154,6 +154,11 @@ In the repository main directory, run:
    fpm build --profile release
 
 This will compile the library with optimisation flags for production use.
+Note, if compiling with flang or ifx, you may need to add additional flags for improved optimisation, for example:
+
+.. code-block:: bash
+
+   fpm build --profile release --flag "-O3" --link-flag "-O3"
 
 For development and debugging, you can build without the release profile:
 
