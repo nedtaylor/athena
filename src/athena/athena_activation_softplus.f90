@@ -4,11 +4,11 @@ module athena__activation_softplus
   !! This module implements the softplus activation function.
   !!
   !! Mathematical operation:
-  !! \[ f(x) = \frac{1}{\beta} \log(1 + e^{\beta x}) \]
+  !! \[ f(x) = s \frac{1}{\beta} \log(1 + e^{\beta x}) \]
   !!
-  !! where \(\beta\) is stored in the inherited `scale` component and must be
-  !! positive. Note that `scale` is the softplus beta parameter here, not an
-  !! output multiplier.
+  !! where \(s\) is the inherited `scale` output multiplier and \(\beta\) is
+  !! the softplus inverse-temperature parameter, which must be positive.
+  !! The default beta is 1.0.
   !!
   !! The `threshold` is always a cutoff in pre-activation units: when
   !! \(\beta x > \text{threshold}\), the activation returns \(x\) with
@@ -17,7 +17,7 @@ module athena__activation_softplus
   !! (\(\beta x > 0\)) linear. To disable the linear region entirely, use a
   !! very large threshold such as `huge(1.0_real32)`.
   use coreutils, only: real32, print_warning
-  use diffstruc, only: array_type
+  use diffstruc, only: array_type, operator(*)
   use athena__diffstruc_extd, only: softplus
   use athena__misc_types, only: base_actv_type
   use athena__misc_types, only: onnx_attribute_type
@@ -32,6 +32,8 @@ module athena__activation_softplus
 
   type, extends(base_actv_type) :: softplus_actv_type
      !! Type for softplus activation function with overloaded procedures
+     real(real32) :: beta = 1._real32
+     !! Softplus beta parameter (inverse temperature)
    contains
      procedure, pass(this) :: apply => apply_softplus
      procedure, pass(this) :: reset => reset_softplus
@@ -48,12 +50,12 @@ module athena__activation_softplus
 contains
 
 !###############################################################################
-  function initialise(scale, threshold, attributes) result(activation)
+  function initialise(scale, beta, threshold, attributes) result(activation)
     !! Initialise a softplus activation function
     implicit none
 
     ! Arguments
-    real(real32), intent(in), optional :: scale, threshold
+    real(real32), intent(in), optional :: scale, beta, threshold
     !! Optional parameters for softplus activation
     type(onnx_attribute_type), dimension(:), intent(in), optional :: attributes
     !! Optional array of ONNX attributes
@@ -63,11 +65,11 @@ contains
     call activation%reset()
 
     if(present(scale)) activation%scale = scale
-    if(present(threshold)) activation%threshold = threshold
-    if(abs(activation%scale-1._real32) .gt. 1.e-6_real32 .or. &
-         abs(activation%threshold-20._real32) .gt. 1.e-6_real32)then
+    if(abs(activation%scale-1._real32) .gt. 1.e-6_real32)then
        activation%apply_scaling = .true.
     end if
+    if(present(beta)) activation%beta = beta
+    if(present(threshold)) activation%threshold = threshold
 
     if(present(attributes))then
        call activation%apply_attributes(attributes)
@@ -85,6 +87,7 @@ contains
 
     this%name = "softplus"
     this%scale = 1._real32
+    this%beta = 1._real32
     this%threshold = 20._real32
     this%apply_scaling = .false.
 
@@ -127,6 +130,8 @@ contains
        select case(trim(attributes(i)%name))
        case("scale")
           read(attributes(i)%val,*) this%scale
+       case("beta")
+          read(attributes(i)%val,*) this%beta
        case("threshold")
           read(attributes(i)%val,*) this%threshold
        case("name")
@@ -146,9 +151,7 @@ contains
        end select
     end do
     this%apply_scaling = .false.
-    if(abs(this%scale-1._real32) .gt. 1.e-6_real32 .or. &
-         abs(this%threshold-20.0_real32) .gt. 1.e-6_real32 &
-    )then
+    if(abs(this%scale-1._real32) .gt. 1.e-6_real32)then
        this%apply_scaling = .true.
     end if
 
@@ -171,7 +174,7 @@ contains
     character(50) :: buffer
     !! Temporary string buffer
 
-    allocate(attributes(3))
+    allocate(attributes(4))
 
     write(buffer, '(A)') this%name
     attributes(1) = onnx_attribute_type( &
@@ -181,8 +184,12 @@ contains
     attributes(2) = onnx_attribute_type( &
          "scale", "float", trim(adjustl(buffer)) )
 
-    write(buffer, '(F10.6)') this%threshold
+    write(buffer, '(F10.6)') this%beta
     attributes(3) = onnx_attribute_type( &
+         "beta", "float", trim(adjustl(buffer)) )
+
+    write(buffer, '(F10.6)') this%threshold
+    attributes(4) = onnx_attribute_type( &
          "threshold", "float", trim(adjustl(buffer)) )
 
   end function export_attributes_softplus
@@ -193,7 +200,7 @@ contains
   function apply_softplus(this, val) result(output)
     !! Apply softplus activation
     !!
-    !! Computes: f = (1/beta) log(1 + exp(beta x))
+    !! Computes: f = scale * (1/beta) log(1 + exp(beta x))
     implicit none
 
     ! Arguments
@@ -204,10 +211,9 @@ contains
     type(array_type), pointer :: output
     !! Softplus output
 
+    output => softplus(val, this%beta, this%threshold)
     if(this%apply_scaling)then
-       output => softplus(val, this%scale, this%threshold)
-    else
-       output => softplus(val)
+       output => output * this%scale
     end if
   end function apply_softplus
 !###############################################################################
