@@ -941,7 +941,8 @@ contains
        output_source = add_out
     end if
     call emit_nop_output_tail(trim(prefix), trim(this%activation%name), &
-         is_last_layer, trim(output_source), nodes, num_nodes, final_output)
+         is_last_layer, trim(output_source), nodes, num_nodes, final_output, &
+         activation=this%activation)
 
     ! Initialisers
     n = this%num_outputs * this%num_inputs

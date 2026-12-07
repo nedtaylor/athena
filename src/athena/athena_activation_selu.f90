@@ -144,7 +144,7 @@ contains
           end if
        case("alpha")
           read(attributes(i)%val,*) this%alpha
-       case("lambda")
+       case("lambda", "gamma")
           read(attributes(i)%val,*) this%lambda
        case("name")
           if(trim(attributes(i)%val) .ne. trim(this%name))then

@@ -1,17 +1,26 @@
 program test_activation_onnx
   use coreutils, only: real32
+  use athena__actv_layer, only: actv_layer_type, &
+       create_from_onnx_actv_layer
+  use athena__activation_leaky_relu, only: leaky_relu_actv_type
   use athena__activation_none, only: create_from_onnx_none_activation
   use athena__activation_selu, only: create_from_onnx_selu_activation, &
        selu_actv_type
   use athena__activation_softplus, only: &
        create_from_onnx_softplus_activation, softplus_actv_type
-  use athena__misc_types, only: base_actv_type, onnx_attribute_type
+  use athena__base_layer, only: base_layer_type
+  use athena__misc_types, only: base_actv_type, onnx_attribute_type, &
+       onnx_node_type, onnx_initialiser_type, onnx_tensor_type
   use diffstruc, only: array_type
   implicit none
 
   logical :: success
   class(base_actv_type), allocatable :: activation
+  class(base_layer_type), allocatable :: layer
   type(onnx_attribute_type), allocatable :: attributes(:)
+  type(onnx_node_type) :: node
+  type(onnx_initialiser_type), dimension(0) :: no_inits
+  type(onnx_tensor_type), dimension(0) :: no_value_info
   type(array_type), target :: input
   type(array_type), pointer :: output, loss
   real(real32) :: expected_negative
@@ -118,7 +127,7 @@ program test_activation_onnx
 
   activation = create_from_onnx_softplus_activation([ &
        onnx_attribute_type('name', 'string', 'softplus'), &
-       onnx_attribute_type('scale', 'float', '2.0'), &
+       onnx_attribute_type('beta', 'float', '2.0'), &
        onnx_attribute_type('threshold', 'float', '1.0') &
   ])
 
@@ -143,14 +152,15 @@ program test_activation_onnx
   end if
 
   attributes = activation%export_attributes()
-  if(size(attributes) .ne. 3)then
+  if(size(attributes) .ne. 4)then
      success = .false.
      write(0,*) 'Softplus activation exported the wrong number of ONNX attributes'
   end if
 
   select type (activation)
   type is (softplus_actv_type)
-     if(abs(activation%scale - 2.0_real32) .gt. 1.e-6_real32 .or. &
+     if(abs(activation%scale - 1.0_real32) .gt. 1.e-6_real32 .or. &
+          abs(activation%beta - 2.0_real32) .gt. 1.e-6_real32 .or. &
           abs(activation%threshold - 1.0_real32) .gt. 1.e-6_real32)then
         success = .false.
         write(0,*) 'Softplus activation did not retain imported attributes'
@@ -195,6 +205,7 @@ program test_activation_onnx
   select type (activation)
   type is (softplus_actv_type)
      if(abs(activation%scale - 1.0_real32) .gt. 1.e-6_real32 .or. &
+          abs(activation%beta - 1.0_real32) .gt. 1.e-6_real32 .or. &
           abs(activation%threshold - 1.0_real32) .gt. 1.e-6_real32)then
         success = .false.
         write(0,*) 'Threshold-only Softplus did not retain its attributes'
@@ -240,11 +251,15 @@ program test_activation_onnx
   write(*,'("Testing default Softplus reset")')
 
   activation = softplus_actv_type()
-  if(abs(activation%scale - 1.0_real32) .gt. 1.e-6_real32 .or. &
-       abs(activation%threshold - 20.0_real32) .gt. 1.e-6_real32)then
-     success = .false.
-     write(0,*) 'Default Softplus has the wrong scale or threshold'
-  end if
+  select type(activation)
+  type is(softplus_actv_type)
+     if(abs(activation%scale - 1.0_real32) .gt. 1.e-6_real32 .or. &
+          abs(activation%beta - 1.0_real32) .gt. 1.e-6_real32 .or. &
+          abs(activation%threshold - 20.0_real32) .gt. 1.e-6_real32)then
+        success = .false.
+        write(0,*) 'Default Softplus has the wrong scale, beta, or threshold'
+     end if
+  end select
 
   call input%allocate([2, 1])
   input%val(:,1) = [1._real32, 21._real32]
@@ -270,6 +285,58 @@ program test_activation_onnx
   call output%nullify_graph()
   nullify(output)
   call input%deallocate()
+
+  write(*,'("Testing LeakyReLU/SELU ONNX activation attribute import")')
+
+  node%op_type = 'LeakyRelu'
+  allocate(node%attributes(1))
+  node%attributes(1) = onnx_attribute_type('alpha', 'float', '0.2')
+  layer = create_from_onnx_actv_layer( &
+       node, no_inits, no_value_info, verbose=0)
+  select type(layer)
+  type is(actv_layer_type)
+     select type(actv => layer%activation)
+     type is(leaky_relu_actv_type)
+        if(abs(actv%alpha - 0.2_real32) .gt. 1.e-6_real32)then
+           success = .false.
+           write(0,*) 'LeakyRelu ONNX import did not apply alpha'
+        end if
+     class default
+        success = .false.
+        write(0,*) 'LeakyRelu ONNX import returned the wrong activation type'
+     end select
+  class default
+     success = .false.
+     write(0,*) 'LeakyRelu ONNX import returned the wrong layer type'
+  end select
+  deallocate(layer)
+  deallocate(node%attributes)
+
+  node%op_type = 'Selu'
+  allocate(node%attributes(2))
+  node%attributes(1) = onnx_attribute_type('alpha', 'float', '1.2')
+  node%attributes(2) = onnx_attribute_type('gamma', 'float', '0.9')
+  layer = create_from_onnx_actv_layer( &
+       node, no_inits, no_value_info, verbose=0)
+  select type(layer)
+  type is(actv_layer_type)
+     select type(actv => layer%activation)
+     type is(selu_actv_type)
+        if(abs(actv%alpha - 1.2_real32) .gt. 1.e-6_real32 .or. &
+             abs(actv%lambda - 0.9_real32) .gt. 1.e-6_real32)then
+           success = .false.
+           write(0,*) 'SELU ONNX import did not apply alpha/gamma'
+        end if
+     class default
+        success = .false.
+        write(0,*) 'SELU ONNX import returned the wrong activation type'
+     end select
+  class default
+     success = .false.
+     write(0,*) 'SELU ONNX import returned the wrong layer type'
+  end select
+  deallocate(layer)
+  deallocate(node%attributes)
 
   if(success)then
      write(*,*) 'test_activation_onnx passed all tests'

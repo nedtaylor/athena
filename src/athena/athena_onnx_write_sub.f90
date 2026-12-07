@@ -1004,7 +1004,8 @@ contains
              if(.not. layer%activation%is_none)then
                 call emit_activation_node( &
                      layer%activation%name, trim(node_name), '', &
-                     nodes, num_nodes, max_nodes)
+                     nodes, num_nodes, max_nodes, &
+                     activation=layer%activation)
              end if
           end if
        end select

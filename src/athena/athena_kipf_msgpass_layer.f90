@@ -750,7 +750,8 @@ contains
             this%activation%name, &
             nodes, num_nodes, max_nodes, &
             inits, num_inits, max_inits, &
-            cur_vertex_name &
+            cur_vertex_name, &
+            this%activation &
        )
     end do
 
@@ -767,7 +768,7 @@ contains
   subroutine emit_kipf_timestep( &
        prefix, t, nv_in, nv_out, weight_data, activation_name, &
        nodes, num_nodes, max_nodes, &
-       inits, num_inits, max_inits, vertex_out)
+       inits, num_inits, max_inits, vertex_out, activation)
     !! Emit ONNX nodes for one Kipf GCN time step.
     use athena__onnx_utils, only: emit_node, emit_constant_int64, &
          emit_constant_float, emit_activation_node
@@ -788,6 +789,8 @@ contains
     integer, intent(inout) :: num_inits
     integer, intent(in) :: max_inits
     character(128), intent(out) :: vertex_out
+    class(base_actv_type), intent(in) :: activation
+    !! Activation supplying standard ONNX attributes
 
     ! Local variables
     character(128) :: tp, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7
@@ -895,7 +898,7 @@ contains
     ! --- Step 5: Activation ---
     if(trim(activation_name) .ne. 'none')then
        call emit_activation_node(activation_name, trim(tp), trim(tmp3), &
-            nodes, num_nodes, max_nodes)
+            nodes, num_nodes, max_nodes, activation=activation)
        vertex_out = trim(nodes(num_nodes)%outputs(1))
     else
        vertex_out = trim(tmp3)

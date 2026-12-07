@@ -76,7 +76,7 @@ program test_activations
   activate(8) = scale * exp(0.E0)
   activate(9) = scale * value / (1.E0 + exp(-value))
   activate(10) = scale * tanh(value)
-  activate(11) = log(1.E0 + exp(0.5E0)) / 2.E0
+  activate(11) = scale * log(1.E0 + exp(value))
 
   !! initialise expected differentiation values
   differentiate(1) = 1.E0
@@ -90,7 +90,7 @@ program test_activations
   differentiate(9) = &
        ( activate(9)  /value + activate(9) * (1.E0 - activate(9) / scale / value) )
   differentiate(10) = scale * (1.E0 - (activate(10)/scale)**2.E0)
-  differentiate(11) = 1.E0 / (1.E0 + exp(-0.5E0))
+  differentiate(11) = scale / (1.E0 + exp(-value))
 
 
 !-------------------------------------------------------------------------------
@@ -193,20 +193,29 @@ program test_activations
 !-------------------------------------------------------------------------------
 ! check softplus setup
 !-------------------------------------------------------------------------------
-  activation = softplus_actv_type(scale = 2.E0, threshold = 1.E0)
-  if(.not. activation%name .eq. 'softplus')then
-     success = .false.
-     write(0,*) 'activation has wrong name for softplus'
-  else
+  activation = softplus_actv_type(scale = 2.E0, beta = 3.E0, threshold = 1.E0)
+  select type(activation)
+  type is(softplus_actv_type)
+     if(.not. activation%name .eq. 'softplus')then
+        success = .false.
+        write(0,*) 'activation has wrong name for softplus'
+     end if
      if(abs(activation%scale - 2.E0).gt.1.E-6)then
         success = .false.
-        write(0,*) 'activation has wrong scale (beta) for softplus'
+        write(0,*) 'activation has wrong scale for softplus'
+     end if
+     if(abs(activation%beta - 3.E0).gt.1.E-6)then
+        success = .false.
+        write(0,*) 'activation has wrong beta for softplus'
      end if
      if(abs(activation%threshold - 1.E0).gt.1.E-6)then
         success = .false.
         write(0,*) 'activation has wrong threshold for softplus'
      end if
-  end if
+  class default
+     success = .false.
+     write(0,*) 'activation is not of type softplus_actv_type'
+  end select
 
 !!!-----------------------------------------------------------------------------
 !!! check activation setups more rigorously
