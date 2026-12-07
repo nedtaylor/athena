@@ -73,6 +73,7 @@ module athena
   use athena__activation_selu,   only: selu_actv_type
   use athena__activation_sigmoid,only: sigmoid_actv_type
   use athena__activation_softmax, only: softmax_actv_type
+  use athena__activation_softplus, only: softplus_actv_type
   use athena__activation_swish,  only: swish_actv_type
   use athena__activation_tanh,   only: tanh_actv_type
 

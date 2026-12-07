@@ -1106,6 +1106,8 @@ contains
        name = 'sigmoid'
     case('Softmax')
        name = 'softmax'
+    case('Softplus')
+       name = 'softplus'
     case('Tanh')
        name = 'tanh'
     case('Selu')

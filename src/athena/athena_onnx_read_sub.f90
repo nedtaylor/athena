@@ -1585,7 +1585,8 @@ contains
     !! Whether op_type matches an activation emitted by ATHENA export
 
     select case(trim(op_type))
-    case('Relu', 'LeakyRelu', 'Sigmoid', 'Softmax', 'Tanh', 'Selu', 'Swish')
+    case('Relu', 'LeakyRelu', 'Sigmoid', 'Softmax', 'Softplus', 'Tanh', 'Selu', &
+         'Swish')
        is_activation = .true.
     case default
        is_activation = .false.

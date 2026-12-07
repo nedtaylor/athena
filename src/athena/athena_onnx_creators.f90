@@ -1452,7 +1452,7 @@ contains
        if(index(trim(nodes(i)%name), &
             trim(check_prefix)) .ne. 1) cycle
        select case(trim(nodes(i)%op_type))
-       case('Relu', 'LeakyRelu', 'Sigmoid', &
+       case('Relu', 'LeakyRelu', 'Sigmoid', 'Softplus', &
             'Tanh', 'Selu', 'Swish')
           name = onnx_to_athena_activation( &
                trim(nodes(i)%op_type))

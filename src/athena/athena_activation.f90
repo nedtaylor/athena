@@ -16,6 +16,8 @@ module athena__activation
        create_from_onnx_sigmoid_activation
   use athena__activation_softmax, only: softmax_actv_type, &
        create_from_onnx_softmax_activation
+  use athena__activation_softplus, only: softplus_actv_type, &
+       create_from_onnx_softplus_activation
   use athena__activation_swish, only: swish_actv_type, &
        create_from_onnx_swish_activation
   use athena__activation_tanh, only: tanh_actv_type, &
@@ -110,6 +112,8 @@ contains
           activation = selu_actv_type()
        case ("silu")
           activation = swish_actv_type()
+       case('softplus')
+          activation = softplus_actv_type()
        case default
           if(present(error))then
              error = -1
@@ -161,6 +165,7 @@ contains
          onnx_create_actv_container('sigmoid', create_from_onnx_sigmoid_activation), &
          onnx_create_actv_container('silu', create_from_onnx_swish_activation), &
          onnx_create_actv_container('softmax', create_from_onnx_softmax_activation), &
+         onnx_create_actv_container('softplus', create_from_onnx_softplus_activation), &
          onnx_create_actv_container('swish', create_from_onnx_swish_activation), &
          onnx_create_actv_container('tanh', create_from_onnx_tanh_activation) &
     ]

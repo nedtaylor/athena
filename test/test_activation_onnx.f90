@@ -3,6 +3,8 @@ program test_activation_onnx
   use athena__activation_none, only: create_from_onnx_none_activation
   use athena__activation_selu, only: create_from_onnx_selu_activation, &
        selu_actv_type
+  use athena__activation_softplus, only: &
+       create_from_onnx_softplus_activation, softplus_actv_type
   use athena__misc_types, only: base_actv_type, onnx_attribute_type
   use diffstruc, only: array_type
   implicit none
@@ -110,6 +112,164 @@ program test_activation_onnx
 
   call output%nullify_graph()
   nullify(output)
+  call input%deallocate()
+
+  write(*,'("Testing Softplus activation ONNX import/export")')
+
+  activation = create_from_onnx_softplus_activation([ &
+       onnx_attribute_type('name', 'string', 'softplus'), &
+       onnx_attribute_type('scale', 'float', '2.0'), &
+       onnx_attribute_type('threshold', 'float', '1.0') &
+  ])
+
+  call input%allocate([2, 1])
+  input%val(:,1) = [0._real32, 1._real32]
+  call input%set_requires_grad(.true.)
+  input%is_temporary = .false.
+
+  output => activation%apply(input)
+  if(abs(output%val(1,1) - log(2._real32)/2._real32) .gt. 1.e-6_real32 .or. &
+       abs(output%val(2,1) - 1._real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Softplus activation returned the wrong forward values'
+  end if
+
+  call output%grad_reverse()
+  if(.not. associated(input%grad) .or. &
+       abs(input%grad%val(1,1) - 0.5_real32) .gt. 1.e-6_real32 .or. &
+       abs(input%grad%val(2,1) - 1._real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Softplus activation returned the wrong backward values'
+  end if
+
+  attributes = activation%export_attributes()
+  if(size(attributes) .ne. 3)then
+     success = .false.
+     write(0,*) 'Softplus activation exported the wrong number of ONNX attributes'
+  end if
+
+  select type (activation)
+  type is (softplus_actv_type)
+     if(abs(activation%scale - 2.0_real32) .gt. 1.e-6_real32 .or. &
+          abs(activation%threshold - 1.0_real32) .gt. 1.e-6_real32)then
+        success = .false.
+        write(0,*) 'Softplus activation did not retain imported attributes'
+     end if
+  class default
+     success = .false.
+     write(0,*) 'Softplus ONNX import returned the wrong activation type'
+  end select
+
+  call output%nullify_graph()
+  nullify(output)
+  call input%deallocate()
+
+  write(*,'("Testing threshold-only Softplus activation ONNX import")')
+
+  activation = create_from_onnx_softplus_activation([ &
+       onnx_attribute_type('name', 'string', 'softplus'), &
+       onnx_attribute_type('threshold', 'float', '1.0') &
+  ])
+
+  call input%allocate([2, 1])
+  input%val(:,1) = [1._real32, 2._real32]
+  call input%set_requires_grad(.true.)
+  input%is_temporary = .false.
+
+  output => activation%apply(input)
+  if(abs(output%val(1,1) - log(1._real32 + exp(1._real32))) .gt. 1.e-6_real32 &
+       .or. abs(output%val(2,1) - 2._real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Threshold-only Softplus returned the wrong forward values'
+  end if
+
+  call output%grad_reverse()
+  if(.not. associated(input%grad) .or. &
+       abs(input%grad%val(1,1) - 1._real32/(1._real32 + exp(-1._real32))) &
+       .gt. 1.e-6_real32 .or. &
+       abs(input%grad%val(2,1) - 1._real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Threshold-only Softplus returned the wrong backward values'
+  end if
+
+  select type (activation)
+  type is (softplus_actv_type)
+     if(abs(activation%scale - 1.0_real32) .gt. 1.e-6_real32 .or. &
+          abs(activation%threshold - 1.0_real32) .gt. 1.e-6_real32)then
+        success = .false.
+        write(0,*) 'Threshold-only Softplus did not retain its attributes'
+     end if
+  class default
+     success = .false.
+     write(0,*) 'Threshold-only ONNX import returned the wrong activation type'
+  end select
+
+  call output%nullify_graph()
+  nullify(output)
+  call input%deallocate()
+
+  write(*,'("Testing zero-threshold Softplus activation")')
+
+  activation = softplus_actv_type(scale = 1.0_real32, threshold = 0.0_real32)
+
+  call input%allocate([2, 1])
+  input%val(:,1) = [-1._real32, 1._real32]
+  call input%set_requires_grad(.true.)
+  input%is_temporary = .false.
+
+  output => activation%apply(input)
+  if(abs(output%val(1,1) - log(1._real32 + exp(-1._real32))) .gt. 1.e-6_real32 &
+       .or. abs(output%val(2,1) - 1._real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Zero-threshold Softplus returned the wrong forward values'
+  end if
+
+  call output%grad_reverse()
+  if(.not. associated(input%grad) .or. &
+       abs(input%grad%val(1,1) - 1._real32/(1._real32 + exp(1._real32))) &
+       .gt. 1.e-6_real32 .or. &
+       abs(input%grad%val(2,1) - 1._real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Zero-threshold Softplus returned the wrong backward values'
+  end if
+
+  call output%nullify_graph()
+  nullify(output)
+  call input%deallocate()
+
+  write(*,'("Testing default Softplus reset")')
+
+  activation = softplus_actv_type()
+  if(abs(activation%scale - 1.0_real32) .gt. 1.e-6_real32 .or. &
+       abs(activation%threshold - 20.0_real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Default Softplus has the wrong scale or threshold'
+  end if
+
+  call input%allocate([2, 1])
+  input%val(:,1) = [1._real32, 21._real32]
+  call input%set_requires_grad(.true.)
+  input%is_temporary = .false.
+
+  output => activation%apply(input)
+  if(abs(output%val(1,1) - log(1._real32 + exp(1._real32))) .gt. 1.e-6_real32 &
+       .or. abs(output%val(2,1) - 21._real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Default Softplus returned the wrong forward values'
+  end if
+
+  call output%grad_reverse()
+  if(.not. associated(input%grad) .or. &
+       abs(input%grad%val(1,1) - 1._real32/(1._real32 + exp(-1._real32))) &
+       .gt. 1.e-6_real32 .or. &
+       abs(input%grad%val(2,1) - 1._real32) .gt. 1.e-6_real32)then
+     success = .false.
+     write(0,*) 'Default Softplus returned the wrong backward values'
+  end if
+
+  call output%nullify_graph()
+  nullify(output)
+  call input%deallocate()
 
   if(success)then
      write(*,*) 'test_activation_onnx passed all tests'

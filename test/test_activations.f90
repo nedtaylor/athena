@@ -10,6 +10,7 @@ program test_activations
   use athena__activation_piecewise, only: piecewise_actv_type ! intercept
   use athena__activation_sigmoid, only: sigmoid_actv_type ! threshold
   use athena__activation_softmax, only: softmax_actv_type ! threshold
+  use athena__activation_softplus, only: softplus_actv_type ! threshold, beta
   use athena__activation_swish, only: swish_actv_type ! threshold
   use athena__activation_tanh, only: tanh_actv_type ! threshold
   use athena__misc_types, only: base_actv_type, onnx_attribute_type
@@ -34,10 +35,10 @@ program test_activations
   real :: gradient(num_outputs, batch_size) = 1.E0
   real :: input_data_conv2d(width,width,num_channels, batch_size) = 1.E0
   real :: input_data_conv3d(width,width, width,num_channels, batch_size) = 1.E0
-  character(len=20) :: activation_names(10)
+  character(len=20) :: activation_names(11)
   integer :: k, j, l, s
   integer, dimension(2) :: stp_idx, start_idx, end_idx
-  real, dimension(10) :: activate, differentiate
+  real, dimension(11) :: activate, differentiate
   type(array_type) :: input(1,1)
   type(array_type) :: val_array
   type(array_type), pointer :: result_array
@@ -57,6 +58,7 @@ program test_activations
   activation_names(8) = 'softmax'
   activation_names(9) = 'swish'
   activation_names(10) = 'tanh'
+  activation_names(11) = 'softplus'
 
   !! initialise expected activation values
   value = 0.25E0
@@ -74,6 +76,7 @@ program test_activations
   activate(8) = scale * exp(0.E0)
   activate(9) = scale * value / (1.E0 + exp(-value))
   activate(10) = scale * tanh(value)
+  activate(11) = log(1.E0 + exp(0.5E0)) / 2.E0
 
   !! initialise expected differentiation values
   differentiate(1) = 1.E0
@@ -87,6 +90,7 @@ program test_activations
   differentiate(9) = &
        ( activate(9)  /value + activate(9) * (1.E0 - activate(9) / scale / value) )
   differentiate(10) = scale * (1.E0 - (activate(10)/scale)**2.E0)
+  differentiate(11) = 1.E0 / (1.E0 + exp(-0.5E0))
 
 
 !-------------------------------------------------------------------------------
@@ -182,6 +186,25 @@ program test_activations
      if(abs(activation%scale - 2.E0).gt.1.E-6)then
         success = .false.
         write(0,*) 'activation has wrong scale for tanh'
+     end if
+  end if
+
+
+!-------------------------------------------------------------------------------
+! check softplus setup
+!-------------------------------------------------------------------------------
+  activation = softplus_actv_type(scale = 2.E0, threshold = 1.E0)
+  if(.not. activation%name .eq. 'softplus')then
+     success = .false.
+     write(0,*) 'activation has wrong name for softplus'
+  else
+     if(abs(activation%scale - 2.E0).gt.1.E-6)then
+        success = .false.
+        write(0,*) 'activation has wrong scale (beta) for softplus'
+     end if
+     if(abs(activation%threshold - 1.E0).gt.1.E-6)then
+        success = .false.
+        write(0,*) 'activation has wrong threshold for softplus'
      end if
   end if
 
@@ -422,6 +445,8 @@ contains
        expected_output = 1.E0 / ( 1.E0 + exp(-input) )
     case('softmax')
        expected_output = input
+    case('softplus')
+       expected_output = log(1.E0 + exp(input))
     case('swish', 'silu')
        expected_output = input / (1.E0 + exp(-input))
     case('tanh')
@@ -481,6 +506,8 @@ contains
     case('softmax')
        expected_output = input
        expected_output = expected_output * (1.E0 - expected_output)
+    case('softplus')
+       expected_output = 1.E0 / (1.E0 + exp(-input))
     case('swish', 'silu')
        expected_output = 1.E0 / (1.E0 + exp(-input))
        expected_output = expected_output + &

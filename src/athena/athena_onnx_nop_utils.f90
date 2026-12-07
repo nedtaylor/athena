@@ -460,8 +460,8 @@ contains
     do i = 1, num_nodes
        if(index(trim(nodes(i)%name), trim(cluster_prefix)) .ne. 1) cycle
        select case(trim(nodes(i)%op_type))
-       case('Relu', 'LeakyRelu', 'Sigmoid', 'Softmax', 'Tanh', 'Selu', &
-            'Swish')
+       case('Relu', 'LeakyRelu', 'Sigmoid', 'Softmax', 'Softplus', 'Tanh', &
+            'Selu', 'Swish')
           name = onnx_to_athena_activation(trim(nodes(i)%op_type))
           return
        end select
