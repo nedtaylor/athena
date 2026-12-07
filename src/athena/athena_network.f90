@@ -781,7 +781,7 @@ module athena__network
      !! Interface for copying a network
      module subroutine network_copy(this, source)
        !! Copy a network
-       class(network_type), intent(inout) :: this
+       class(network_type), intent(inout), target :: this
        !! Instance of the network
        type(network_type), intent(in), target :: source
        !! Source network

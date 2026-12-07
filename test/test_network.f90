@@ -50,6 +50,7 @@ program test_network
   integer :: unit
   integer :: i, n
   integer :: iter_before
+  integer :: num_params_before, model_size_before
   real :: rtmp1
   logical :: success = .true.
   procedure(compute_accuracy_function), pointer :: get_accuracy => null()
@@ -280,6 +281,31 @@ program test_network
   if(size(network3%model).ne.size(network%model))then
      write(0,*) "Network copy failed"
      success = .false.
+  end if
+
+  !! check self-copy leaves the network intact
+  if(.not.allocated(network%model))then
+     write(0,*) "Network self-copy setup failed"
+     success = .false.
+  else
+     num_params_before = network%num_params
+     model_size_before = size(network%model)
+     call network%copy(network)
+     if(.not.allocated(network%model))then
+        write(0,*) "Network self-copy cleared the model"
+        success = .false.
+     else if(size(network%model).ne.model_size_before .or. &
+          network%num_params.ne.num_params_before)then
+        write(0,*) "Network self-copy changed the model or parameter count"
+        success = .false.
+     else
+        do i = 1, size(network%model)
+           if(.not.allocated(network%model(i)%layer))then
+              write(0,*) "Network self-copy lost a layer"
+              success = .false.
+           end if
+        end do
+     end if
   end if
   rtmp1 = network3%metrics(1)%val
 

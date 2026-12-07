@@ -5,7 +5,7 @@ program test_fused_operations
   !! mode reports forward, backward and complete training timings; it uses only
   !! the public layer/network API so the same program can be run before and
   !! after the fused kernels are enabled.
-  use coreutils, only: real32
+  use coreutils, only: real32, test_error_handling
   use athena, only: &
        base_layer_type, &
        full_layer_type, &
@@ -17,7 +17,7 @@ program test_fused_operations
   use athena__activation, only: activation_setup
   use athena__activation_relu, only: relu_actv_type
   use athena__activation_softmax, only: softmax_actv_type
-  use athena__diffstruc_extd, only: softmax
+  use athena__diffstruc_extd, only: softmax, add_bias_softmax
   use athena__misc_types, only: base_actv_type
   use athena__fused_activation, only: fused_activation_kind, fused_none, &
        fused_relu, fused_softmax
@@ -61,6 +61,9 @@ program test_fused_operations
   write(*,*) "testing fallback and edge cases"
   call check_fallbacks(success)
   call check_edge_cases(success)
+
+  write(*,*) "testing softmax dimension guard"
+  call check_softmax_dim_guard(success)
 
   write(*,*) "testing other activations"
   call check_other_activations(success)
@@ -1713,6 +1716,49 @@ contains
     end if
 
   end subroutine bench_network
+!###############################################################################
+
+
+!###############################################################################
+  subroutine check_softmax_dim_guard(success)
+    !! Unsupported softmax dimensions must be rejected, not silently computed.
+    implicit none
+
+    logical, intent(inout) :: success
+
+    type(array_type) :: input, bias
+    type(array_type), pointer :: output
+
+    call input%allocate([2, 2])
+    input%val(:,1) = [1._real32, 2._real32]
+    input%val(:,2) = [3._real32, 4._real32]
+    call bias%allocate([2, 1])
+    bias%val(:,1) = [0.1_real32, 0.2_real32]
+
+    test_error_handling = .true.
+    output => add_bias_softmax(input, bias, 2)
+    test_error_handling = .false.
+
+    if(.not.associated(output))then
+       success = .false.
+       write(0,*) 'softmax dimension guard returned a null result'
+    else
+       if(.not.associated(output%val))then
+          success = .false.
+          write(0,*) 'softmax dimension guard returned no values'
+       else if(size(output%val,1).ne.size(input%val,1) .or. &
+            size(output%val,2).ne.size(input%val,2))then
+          success = .false.
+          write(0,*) 'softmax dimension guard returned the wrong shape'
+       end if
+       call output%nullify_graph()
+       nullify(output)
+    end if
+
+    call input%deallocate()
+    call bias%deallocate()
+
+  end subroutine check_softmax_dim_guard
 !###############################################################################
 
 end program test_fused_operations

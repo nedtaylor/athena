@@ -33,10 +33,10 @@ contains
 
     ! Local variables
     integer :: i, j, k, s, idx, nth
-    integer :: block, nchan, post
+    integer :: pre, nchan, post
     real(real32) :: value
 
-    call fused_layout(input, bias, dim, block, nchan, post)
+    call fused_layout(input, bias, dim, pre, nchan, post)
     nth = effective_threads(input)
 
     output => input%create_result()
@@ -47,7 +47,7 @@ contains
        allocate(output%mask(size(input%val,1), size(input%val,2)))
     end if
 
-    if(block == 1 .and. post == 1)then
+    if(pre == 1 .and. post == 1)then
        if(allocated(output%mask))then
           !$omp parallel do schedule(static) num_threads(nth) &
           !$omp if(nth > 1 .and. size(input%val, 2) > 1) private(i, value)
@@ -76,15 +76,15 @@ contains
        do s = 1, size(input%val, 2)
           do k = 1, post
              do j = 1, nchan
-                idx = (j - 1) * block + (k - 1) * block * nchan
+                idx = (j - 1) * pre + (k - 1) * pre * nchan
                 if(allocated(output%mask))then
-                   do i = 1, block
+                   do i = 1, pre
                       value = input%val(idx+i,s) + bias%val(j,1)
                       output%val(idx+i,s) = max(value, 0._real32)
                       output%mask(idx+i,s) = value >= 0._real32
                    end do
                 else
-                   do i = 1, block
+                   do i = 1, pre
                       output%val(idx+i,s) = max( &
                            input%val(idx+i,s) + bias%val(j,1), 0._real32 &
                       )
@@ -117,7 +117,7 @@ contains
 
 !###############################################################################
   module function add_bias_softmax(input, bias, dim) result(output)
-    !! Add a bias broadcast over dimension dim and apply softmax
+    !! Add a bias broadcast over dimension 1 and apply softmax along dimension 1
     implicit none
 
     ! Arguments
@@ -132,17 +132,23 @@ contains
 
     ! Local variables
     integer :: i, j, k, s, idx, nth
-    integer :: block, nchan, post
+    integer :: pre, nchan, post
     real(real32) :: maximum
 
-    call fused_layout(input, bias, dim, block, nchan, post)
+    if(dim /= 1)then
+       call stop_program("add_bias_softmax: only dim=1 is supported")
+       output => input%create_result()
+       return
+    end if
+
+    call fused_layout(input, bias, dim, pre, nchan, post)
     nth = effective_threads(input)
 
     output => input%create_result()
     allocate(output%indices(1))
     output%indices(1) = dim
 
-    if(block == 1 .and. post == 1)then
+    if(pre == 1 .and. post == 1)then
        !$omp parallel do schedule(static) num_threads(nth) &
        !$omp if(nth > 1 .and. size(input%val, 2) > 1) private(i)
        do s = 1, size(input%val, 2)
@@ -158,8 +164,8 @@ contains
        do s = 1, size(input%val, 2)
           do k = 1, post
              do j = 1, nchan
-                idx = (j - 1) * block + (k - 1) * block * nchan
-                do i = 1, block
+                idx = (j - 1) * pre + (k - 1) * pre * nchan
+                do i = 1, pre
                    output%val(idx+i,s) = input%val(idx+i,s) + bias%val(j,1)
                 end do
              end do
@@ -197,7 +203,7 @@ contains
 
 
 !###############################################################################
-  subroutine fused_layout(input, bias, dim, block, nchan, post)
+  subroutine fused_layout(input, bias, dim, pre, nchan, post)
     !! Validate the operands and return the bias broadcast geometry.
     implicit none
 
@@ -208,12 +214,12 @@ contains
     !! Bias values
     integer, intent(in) :: dim
     !! Logical dimension the bias applies to
-    integer, intent(out) :: block
-    !! Elements sharing one bias value
+    integer, intent(out) :: pre
+    !! Elements before the bias dimension
     integer, intent(out) :: nchan
     !! Number of bias values
     integer, intent(out) :: post
-    !! Repeats of the bias block
+    !! Repeats of the bias block (pre)
     integer :: d
 
     if(dim < 1 .or. dim > size(input%shape))then
@@ -231,9 +237,9 @@ contains
        return
     end if
 
-    block = 1
+    pre = 1
     do d = 1, dim - 1
-       block = block * input%shape(d)
+       pre = pre * input%shape(d)
     end do
     nchan = input%shape(dim)
     post = 1
@@ -245,7 +251,7 @@ contains
        call stop_program("fused activation: bias length does not match input")
        return
     end if
-    if(block * nchan * post /= size(input%val, 1))then
+    if(pre * nchan * post /= size(input%val, 1))then
        call stop_program("fused activation: input shape is inconsistent")
        return
     end if
@@ -431,18 +437,18 @@ contains
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, j, k, s, idx, nth
-    integer :: block, nchan, post
+    integer :: pre, nchan, post
     real(real32) :: accumulator
 
     call fused_layout( &
          this%left_operand, this%right_operand, this%indices(1), &
-         block, nchan, post &
+         pre, nchan, post &
     )
     output = 0._real32
     nth = effective_threads(this)
 
     if(nth <= 1)then
-       if(block == 1 .and. post == 1)then
+       if(pre == 1 .and. post == 1)then
           if(allocated(this%mask))then
              do s = 1, size(upstream_grad, 2)
                 do i = 1, nchan
@@ -460,15 +466,15 @@ contains
           do s = 1, size(upstream_grad, 2)
              do k = 1, post
                 do j = 1, nchan
-                   idx = (j - 1) * block + (k - 1) * block * nchan
+                   idx = (j - 1) * pre + (k - 1) * pre * nchan
                    accumulator = 0._real32
                    if(allocated(this%mask))then
-                      do i = 1, block
+                      do i = 1, pre
                          if(this%mask(idx+i,s)) &
                               accumulator = accumulator + upstream_grad(idx+i,s)
                       end do
                    else
-                      do i = 1, block
+                      do i = 1, pre
                          accumulator = accumulator + upstream_grad(idx+i,s)
                       end do
                    end if
@@ -479,7 +485,7 @@ contains
        end if
     else
        ! Output channels are independent; each keeps the original s/k/i order.
-       if(block == 1 .and. post == 1)then
+       if(pre == 1 .and. post == 1)then
           if(allocated(this%mask))then
              !$omp parallel do schedule(static) num_threads(nth) &
              !$omp if(nchan > 1) private(s)
@@ -506,14 +512,14 @@ contains
              accumulator = 0._real32
              do s = 1, size(upstream_grad, 2)
                 do k = 1, post
-                   idx = (j - 1) * block + (k - 1) * block * nchan
+                   idx = (j - 1) * pre + (k - 1) * pre * nchan
                    if(allocated(this%mask))then
-                      do i = 1, block
+                      do i = 1, pre
                          if(this%mask(idx+i,s)) &
                               accumulator = accumulator + upstream_grad(idx+i,s)
                       end do
                    else
-                      do i = 1, block
+                      do i = 1, pre
                          accumulator = accumulator + upstream_grad(idx+i,s)
                       end do
                    end if
@@ -677,20 +683,20 @@ contains
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, j, k, s, idx, nsamp, nth
-    integer :: block, nchan, post
+    integer :: pre, nchan, post
     real(real32) :: dot, accumulator
     real(real32), dimension(:), allocatable :: dots
 
     call fused_layout( &
          this%left_operand, this%right_operand, this%indices(1), &
-         block, nchan, post &
+         pre, nchan, post &
     )
     output = 0._real32
     nth = effective_threads(this)
     nsamp = size(upstream_grad, 2)
 
     if(nth <= 1)then
-       if(block == 1 .and. post == 1)then
+       if(pre == 1 .and. post == 1)then
           do s = 1, nsamp
              dot = 0._real32
              do i = 1, nchan
@@ -709,9 +715,9 @@ contains
              end do
              do k = 1, post
                 do j = 1, nchan
-                   idx = (j - 1) * block + (k - 1) * block * nchan
+                   idx = (j - 1) * pre + (k - 1) * pre * nchan
                    accumulator = 0._real32
-                   do i = 1, block
+                   do i = 1, pre
                       accumulator = accumulator + this%val(idx+i,s) * &
                            (upstream_grad(idx+i,s) - dot)
                    end do
@@ -726,7 +732,7 @@ contains
        !$omp if(nsamp > 1) private(dot)
        do s = 1, nsamp
           dot = 0._real32
-          if(block == 1 .and. post == 1)then
+          if(pre == 1 .and. post == 1)then
              do i = 1, nchan
                 dot = dot + this%val(i,s) * upstream_grad(i,s)
              end do
@@ -739,7 +745,7 @@ contains
        end do
        !$omp end parallel do
 
-       if(block == 1 .and. post == 1)then
+       if(pre == 1 .and. post == 1)then
           !$omp parallel do schedule(static) num_threads(nth) &
           !$omp if(nchan > 1) private(s)
           do j = 1, nchan
@@ -756,8 +762,8 @@ contains
              accumulator = 0._real32
              do s = 1, nsamp
                 do k = 1, post
-                   idx = (j - 1) * block + (k - 1) * block * nchan
-                   do i = 1, block
+                   idx = (j - 1) * pre + (k - 1) * pre * nchan
+                   do i = 1, pre
                       accumulator = accumulator + this%val(idx+i,s) * &
                            (upstream_grad(idx+i,s) - dots(s))
                    end do

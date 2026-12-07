@@ -3,6 +3,7 @@ submodule(athena__network) athena__network_submodule
 #ifdef _OPENMP
   use omp_lib
 #endif
+  use iso_c_binding, only: c_loc, c_associated
   use coreutils, only: stop_program, to_string
   use athena__tools_infile, only: parse_operator_string
   use athena__base_layer, only: merge_layer_type
@@ -85,7 +86,7 @@ contains
     implicit none
 
     ! Arguments
-    class(network_type), intent(inout) :: this
+    class(network_type), intent(inout), target :: this
     !! Instance of network
     type(network_type), intent(in), target :: source
     !! Instance of network to be copied
@@ -93,6 +94,22 @@ contains
     ! Local variables
     integer :: i
     !! Loop index
+    class(network_type), pointer :: this_ptr
+    !! Non-polymorphic handle used for the self-copy identity check
+    type(network_type), pointer :: this_concrete
+    !! Concrete pointer to the destination network
+
+    ! Best-effort self-copy guard. There is no portable identity test for
+    ! allocatable layers, so compare the addresses of the network objects
+    ! themselves. `call net%copy(net)` aliases the same object and would
+    ! otherwise release the network's runtime data and parameters before
+    ! cloning from itself.
+    this_ptr => this
+    select type(this_ptr)
+    type is(network_type)
+       this_concrete => this_ptr
+       if(c_associated(c_loc(this_concrete), c_loc(source))) return
+    end select
 
     call release_runtime_data(this)
     if(this%owns_params) call release_owned_params(this)
@@ -1934,56 +1951,56 @@ contains
        !$omp if(nth > 1 .and. size(this%param_segments) > 1)
        do seg = 1, size(this%param_segments)
           block
-             class(learnable_layer_type), pointer :: seg_layer
-             integer :: seg_start_idx, seg_param_idx, seg_batch_size
-             real(real32), allocatable :: reduced_gradient(:)
+            class(learnable_layer_type), pointer :: seg_layer
+            integer :: seg_start_idx, seg_param_idx, seg_batch_size
+            real(real32), allocatable :: reduced_gradient(:)
 
-             seg_start_idx = this%param_segments(seg)%start_idx
-             seg_layer => this%param_segments(seg)%layer
-             if(.not. associated(seg_layer))then
-                call stop_program( &
-                     "Layer not found for segment " // trim(to_string(seg)) &
-                )
-             end if
+            seg_start_idx = this%param_segments(seg)%start_idx
+            seg_layer => this%param_segments(seg)%layer
+            if(.not. associated(seg_layer))then
+               call stop_program( &
+                    "Layer not found for segment " // trim(to_string(seg)) &
+               )
+            end if
 
-             seg_param_idx = this%param_segments(seg)%param_index
-             if(.not. associated(seg_layer%params(seg_param_idx)%grad))then
-                call stop_program( &
-                     "Gradient not allocated for parameters in segment " // &
-                     trim(to_string(seg)) // &
-                     " (" // trim(this%param_segments(seg)%name) // ")" &
-                )
-             end if
+            seg_param_idx = this%param_segments(seg)%param_index
+            if(.not. associated(seg_layer%params(seg_param_idx)%grad))then
+               call stop_program( &
+                    "Gradient not allocated for parameters in segment " // &
+                    trim(to_string(seg)) // &
+                    " (" // trim(this%param_segments(seg)%name) // ")" &
+               )
+            end if
 
-             seg_batch_size = size( &
-                  seg_layer%params(seg_param_idx)%grad%val, 2)
-             if(seg_batch_size == 1)then
-                call this%optimiser%minimise( &
-                     seg_layer%params(seg_param_idx)%val(:,1), &
-                     seg_layer%params(seg_param_idx)%grad%val(:,1), &
-                     offset = seg_start_idx - 1 &
-                )
-             else
-                allocate(reduced_gradient( &
-                     size(seg_layer%params(seg_param_idx)%grad%val,1)))
-                reduced_gradient = sum( &
-                     seg_layer%params(seg_param_idx)%grad%val, dim=2 &
-                ) / real(seg_batch_size, real32)
-                if(this%optimiser%clip_dict%l_min_max)then
-                   reduced_gradient = max( &
-                        this%optimiser%clip_dict%min, min( &
-                             this%optimiser%clip_dict%max, reduced_gradient &
-                        ) )
-                end if
-                if(clip_scale.lt.1._real32) reduced_gradient = &
-                     reduced_gradient * clip_scale
-                call this%optimiser%minimise( &
-                     seg_layer%params(seg_param_idx)%val(:,1), &
-                     reduced_gradient, &
-                     offset = seg_start_idx - 1 &
-                )
-                deallocate(reduced_gradient)
-             end if
+            seg_batch_size = size( &
+                 seg_layer%params(seg_param_idx)%grad%val, 2)
+            if(seg_batch_size == 1)then
+               call this%optimiser%minimise( &
+                    seg_layer%params(seg_param_idx)%val(:,1), &
+                    seg_layer%params(seg_param_idx)%grad%val(:,1), &
+                    offset = seg_start_idx - 1 &
+               )
+            else
+               allocate(reduced_gradient( &
+                    size(seg_layer%params(seg_param_idx)%grad%val,1)))
+               reduced_gradient = sum( &
+                    seg_layer%params(seg_param_idx)%grad%val, dim=2 &
+               ) / real(seg_batch_size, real32)
+               if(this%optimiser%clip_dict%l_min_max)then
+                  reduced_gradient = max( &
+                       this%optimiser%clip_dict%min, min( &
+                            this%optimiser%clip_dict%max, reduced_gradient &
+                       ) )
+               end if
+               if(clip_scale.lt.1._real32) reduced_gradient = &
+                    reduced_gradient * clip_scale
+               call this%optimiser%minimise( &
+                    seg_layer%params(seg_param_idx)%val(:,1), &
+                    reduced_gradient, &
+                    offset = seg_start_idx - 1 &
+               )
+               deallocate(reduced_gradient)
+            end if
           end block
        end do
        !$omp end parallel do
