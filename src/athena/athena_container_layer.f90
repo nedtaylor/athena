@@ -260,32 +260,32 @@ module athena__container_layer
   end interface
 
   interface
-     module subroutine register_layer_type(name, read_ptr, status)
+     module subroutine register_layer_type(name, read_fnc, status)
        !! Register a layer type at runtime
        character(*), intent(in) :: name
        !! Name of the layer
-       procedure(read_layer) :: read_ptr
+       procedure(read_layer) :: read_fnc
        !! Specific layer read function
        integer, optional, intent(out) :: status
        !! Status: 0 = registered, 1 = duplicate, negative = error
      end subroutine register_layer_type
 
-     module subroutine register_onnx_layer_creator(op_type, create_ptr, status)
+     module subroutine register_onnx_layer_creator(op_type, create_fnc, status)
        !! Register an ONNX layer creator at runtime
        character(*), intent(in) :: op_type
        !! ONNX operation type
-       procedure(create_from_onnx_layer) :: create_ptr
+       procedure(create_from_onnx_layer) :: create_fnc
        !! Specific ONNX layer creation function
        integer, optional, intent(out) :: status
        !! Status: 0 = registered, 1 = duplicate, negative = error
      end subroutine register_onnx_layer_creator
 
      module subroutine register_onnx_meta_layer_creator( &
-          layer_subtype, create_ptr, status)
+          layer_subtype, create_fnc, status)
        !! Register an ONNX metadata layer creator at runtime
        character(*), intent(in) :: layer_subtype
        !! Metadata subtype name
-       procedure(create_gnn_from_onnx_layer) :: create_ptr
+       procedure(create_gnn_from_onnx_layer) :: create_fnc
        !! Metadata layer creation function
        integer, optional, intent(out) :: status
        !! Status: 0 = registered, 1 = duplicate, negative = error
