@@ -1666,7 +1666,7 @@ contains
     logical :: use_precomp
     logical :: input_requires_grad_
 
-   
+
     input_requires_grad_ = .false.
     if(present(input_requires_grad)) input_requires_grad_ = input_requires_grad
 
@@ -1723,7 +1723,13 @@ contains
                 call layer%set_input_graph( [ input(layer%index, :) ], input_requires_grad_ )
                 cycle
              class is(array_type)
-                call layer%forward(input(layer%index:layer%index,:))
+                if(layer%use_graph_input)then
+                   ! Graph feature groups (vertex and edge) are stored as
+                   ! separate rows of the same caller-provided input.
+                   call layer%forward(input)
+                else
+                   call layer%forward(input(layer%index:layer%index,:))
+                end if
                 do i = 1, size(layer%output,1)
                    do j = 1, size(layer%output,2)
                       call layer%output(i,j)%set_requires_grad(input_requires_grad_)
@@ -1837,7 +1843,7 @@ contains
     !! Output
     logical :: input_requires_grad_
 
-    input_requires_grad_ = input_requires_grad
+    input_requires_grad_ = .false.
     if(present(input_requires_grad)) input_requires_grad_ = input_requires_grad
     nullify(output)
     if(allocated(this%leaf_vertices))then

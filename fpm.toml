@@ -159,6 +159,11 @@ source-dir = "example/inverse_design/src"
 main = "main.f90"
 
 [[example]]
+name = "inverse_design_graph"
+source-dir = "example/inverse_design_graph/src"
+main = "main.f90"
+
+[[example]]
 name = "custom_layer_io"
 source-dir = "example/custom_layer_io/src"
 main = "main.f90"
