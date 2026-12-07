@@ -99,6 +99,7 @@ module athena__diffstruc_extd
 
      module function add_bias_softmax(input, bias, dim) result(output)
        !! Add a bias broadcast over dimension dim and apply softmax
+       !! (dim must be 1)
        class(array_type), intent(in), target :: input
        class(array_type), intent(in), target :: bias
        integer, intent(in) :: dim

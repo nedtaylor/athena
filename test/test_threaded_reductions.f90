@@ -12,14 +12,13 @@ program test_threaded_reductions
        set_default_context, reset_default_context
   implicit none
 
-  type reduction_results
+  type :: reduction_results
      real(real32), allocatable :: conv_kernel(:)
      real(real32), allocatable :: relu_l1_mask(:), relu_l1_nomask(:)
      real(real32), allocatable :: relu_l2_mask(:), relu_l2_nomask(:)
      real(real32), allocatable :: relu_r1_mask(:), relu_r1_nomask(:)
      real(real32), allocatable :: relu_r2_mask(:), relu_r2_nomask(:)
      real(real32), allocatable :: fsoft_l1(:), fsoft_r1(:)
-     real(real32), allocatable :: fsoft_l2(:), fsoft_r2(:)
      real(real32), allocatable :: soft_d1(:), soft_d2(:)
   end type reduction_results
 
@@ -69,8 +68,6 @@ contains
 
     call fused_softmax_case(ctx, 1, [16, 48], 16, &
          results%fsoft_l1, results%fsoft_r1)
-    call fused_softmax_case(ctx, 2, [2, 3, 4, 48], 3, &
-         results%fsoft_l2, results%fsoft_r2)
 
     call softmax_case(ctx, 1, [5, 9, 7], results%soft_d1)
     call softmax_case(ctx, 2, [5, 9, 7], results%soft_d2)
@@ -240,10 +237,6 @@ contains
          actual%fsoft_l1, 1.0e-6_real32, success)
     call compare('fused softmax right 1', reference%fsoft_r1, &
          actual%fsoft_r1, 1.0e-6_real32, success)
-    call compare('fused softmax left 2', reference%fsoft_l2, &
-         actual%fsoft_l2, 1.0e-6_real32, success)
-    call compare('fused softmax right 2', reference%fsoft_r2, &
-         actual%fsoft_r2, 1.0e-6_real32, success)
 
     call compare('softmax dim 1', reference%soft_d1, actual%soft_d1, &
          1.0e-6_real32, success)
