@@ -1,22 +1,8 @@
 submodule (athena__diffstruc_extd) athena__diffstruc_extd_submodule_batchnorm
   !! Submodule containing implementations for extended diffstruc array operations
+  use coreutils, only: encode_real32, decode_real32
 
 contains
-
-!-------------------------------------------------------------------------------
-  pure integer function encode_real32(value) result(bits)
-    !! Store a real value in the integer aux data of a context record.
-    real(real32), intent(in) :: value
-    bits = transfer(value, 1)
-  end function encode_real32
-!-------------------------------------------------------------------------------
-  pure real(real32) function decode_real32(bits) result(value)
-    !! Recover a real value stored in the integer aux data of a record.
-    integer, intent(in) :: bits
-    value = transfer(bits, 0.0_real32)
-  end function decode_real32
-!-------------------------------------------------------------------------------
-
 
 !###############################################################################
   module function batchnorm_inference( &
