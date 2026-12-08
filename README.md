@@ -107,15 +107,25 @@ Run the following command in the repository main directory:
 fpm build --profile release
 ```
 
-athena always uses diffstruc's deterministic blocked reductions. OpenMP is
-what threads them; without `-fopenmp` the same blocked order is used but runs
-serially. For the threaded build pass the OpenMP flags to both stages:
+The release profile may not pass an `-O` flag to flang or ifx, so add an
+explicit one for those compilers:
 
 ```bash
-fpm build --profile release --flag "-fopenmp -O3" --link-flag "-fopenmp -O3"
+fpm build --profile release --compiler flang --flag "-O3"
+fpm build --profile release --compiler ifx --flag "-O3 -xHost"
 ```
 
-Ignoring the `-O3` flag causes flang and ifx to compile the library with much slower optimisation than gfortran, which defaults to `-O2` for fpm builds.
+`--flag` applies to both compilation and linking, so optimisation and OpenMP options reach every stage.
+flang/ifx users should append the appropriate `--flag` to build, run and test commands.
+
+athena is set up to use diffstruc's deterministic blocked reductions (i.e. the same blocked order for operations like summations regardless of the number of threads, so the results are consistent across different thread counts).
+OpenMP is what threads them; without `-fopenmp` the same blocked order is used but runs serially.
+For the threaded build pass the OpenMP flags:
+
+```bash
+fpm build --profile release --flag "-O3 -fopenmp"
+```
+
 With a path dependency, add `--build-dir build/openmp` (or use the examples'
 `make lib-openmp` target) so `../diffstruc` is rebuilt with the same flags
 instead of reusing a cached non-OpenMP build.
@@ -287,9 +297,9 @@ root. The dedicated build directory matches `make lib-openmp`:
 
 ```bash
 OMP_NUM_THREADS=8 fpm run --example mnist --profile release \
-   --flag "-O3 -fopenmp" --link-flag "-fopenmp" --build-dir build/openmp
+   --flag "-O3 -fopenmp" --build-dir build/openmp
 OMP_NUM_THREADS=8 PINN_N_F=8192 fpm run --example pinn_burgers --profile release \
-   --flag "-O3 -fopenmp" --link-flag "-fopenmp" --build-dir build/openmp
+   --flag "-O3 -fopenmp" --build-dir build/openmp
 ```
 
 After the example program is compiled, the following directories will also exist:

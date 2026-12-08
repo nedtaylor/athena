@@ -30,7 +30,7 @@ echo "BLAS pinned: VECLIB_MAXIMUM_THREADS=$VECLIB_MAXIMUM_THREADS" \
      "OPENBLAS_NUM_THREADS=$OPENBLAS_NUM_THREADS" \
      "MKL_NUM_THREADS=$MKL_NUM_THREADS" | tee -a "$RAW"
 
-fpm build --profile release --flag "-O3 -fopenmp" --link-flag "-fopenmp" \
+fpm build --profile release --flag "-O3 -fopenmp" \
     > "$RAW" 2>&1 || { cat "$RAW"; exit 1; }
 
 BIN=$(ls -td build/gfortran_*/app/benchmark_athena_threads 2>/dev/null | head -n 1)

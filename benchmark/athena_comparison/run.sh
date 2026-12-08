@@ -8,7 +8,7 @@ OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
 export OMP_NUM_THREADS
 # Optional CSV destination for the Fortran benchmarks.
 OUTPUT=${OUTPUT:-}
-FLAGS='--profile release --flag "-O3 -fopenmp" --link-flag "-fopenmp"'
+FLAGS='--profile release --flag "-O3 -fopenmp"'
 
 if [ -n "$OUTPUT" ]; then
    mkdir -p "$(dirname "$OUTPUT")"

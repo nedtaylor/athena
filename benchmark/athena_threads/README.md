@@ -30,7 +30,7 @@ The script:
 
 - pins `VECLIB_MAXIMUM_THREADS`, `OPENBLAS_NUM_THREADS` and
   `MKL_NUM_THREADS` to `1` (override them before running to test otherwise);
-- builds with `fpm build --profile release --flag "-O3 -fopenmp" --link-flag "-fopenmp"`;
+- builds with `fpm build --profile release --flag "-O3 -fopenmp"`;
 - runs each workload once per thread count with `OMP_NUM_THREADS`;
 - writes `results/threads.csv` and raw output to `results/threads_raw.log`;
 - prints ms, speedup versus one thread and the cumulative target (1.5x at 2,
@@ -62,7 +62,7 @@ sh run_threads.sh
 ## Direct application runs
 
 ```bash
-fpm build --profile release --flag "-O3 -fopenmp" --link-flag "-fopenmp"
+fpm build --profile release --flag "-O3 -fopenmp"
 BIN=$(ls -td build/gfortran_*/app/benchmark_athena_threads | head -n 1)
 
 OMP_NUM_THREADS=8 "$BIN" \
@@ -206,11 +206,11 @@ The fpm route uses the same dedicated build directory:
 
 ```bash
 OMP_NUM_THREADS=8 fpm run --example mnist --profile release \
-  --flag "-O3 -fopenmp" --link-flag "-fopenmp" --build-dir build/openmp
+  --flag "-O3 -fopenmp" --build-dir build/openmp
 
 OMP_NUM_THREADS=8 PINN_N_F=8192 PINN_EPOCHS=10 \
   fpm run --example pinn_burgers --profile release \
-  --flag "-O3 -fopenmp" --link-flag "-fopenmp" --build-dir build/openmp
+  --flag "-O3 -fopenmp" --build-dir build/openmp
 ```
 
 ## Getting application-level scaling

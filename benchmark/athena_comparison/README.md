@@ -26,7 +26,7 @@ athena, neural-fortran and PyTorch tests were performed using the same precision
 Build the Fortran apps from this directory:
 
 ```sh
-fpm build --profile release --flag "-O3 -fopenmp" --link-flag "-fopenmp"
+fpm build --profile release --flag "-O3 -fopenmp"
 ```
 
 Run the matched pairs (MNIST pairs are skipped when the data are absent):

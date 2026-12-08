@@ -154,11 +154,16 @@ In the repository main directory, run:
    fpm build --profile release
 
 This will compile the library with optimisation flags for production use.
-Note, if compiling with flang or ifx, you may need to add additional flags for improved optimisation, for example:
+The release profile may not pass an ``-O`` flag to flang or ifx, so add an
+explicit one for those compilers:
 
 .. code-block:: bash
 
-   fpm build --profile release --flag "-O3" --link-flag "-O3"
+   fpm build --profile release --compiler flang --flag "-O3"
+   fpm build --profile release --compiler ifx --flag "-O3 -xHost"
+
+``--flag`` is applied to both compilation and linking, so optimisation and OpenMP options reach every stage.
+See the :doc:`faq` for more on compiler-specific performance.
 
 For development and debugging, you can build without the release profile:
 
@@ -203,7 +208,7 @@ Run the following commands in the root directory of the repository.
 
   mkdir build
   cd build
-  cmake [-DCMAKE_BUILD_TYPE="optim;mp"] ..
+  cmake -DCMAKE_BUILD_TYPE=Release ..
   make install
 
 
@@ -344,8 +349,9 @@ Flang compiler issues
 
 diffstruc and athena have been tested with Flang 22.1.1 and work correctly with this version.
 However, diffstruc is known to have issues with Flang when chaining overloaded operators on ``array_type`` objects, which may lead to compilation errors or incorrect results..
-See the `diffstruc documentation <https:https://diffstruc.readthedocs.io/en/development/tutorials/operations.html#chaining-operations-issues>`_ for more details and workarounds.
+See the `diffstruc documentation <https://diffstruc.readthedocs.io/en/development/tutorials/operations.html#chaining-operations-issues>`_ for more details and workarounds.
 This is only important for users intending on writing their own loss functions, custom layers, or ``array_type`` operations, and does not affect the use of pre-defined layers and loss functions provided by athena.
+See also the :doc:`faq` for stack-size errors and optimisation guidance.
 
 fpm Not Found
 ~~~~~~~~~~~~~

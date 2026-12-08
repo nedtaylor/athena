@@ -188,7 +188,7 @@ build: all
 
 lib-openmp:
 	cd $(ROOT_DIR) && fpm build --compiler $(FC) --profile release \
-		--flag "-O3 $(MPFLAGS)" --link-flag "$(MPFLAGS)" \
+		--flag "-O3 $(MPFLAGS)" \
 		--build-dir build/openmp
 
 optomp:
