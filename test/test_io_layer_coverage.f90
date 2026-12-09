@@ -3,7 +3,7 @@ program test_io_layer_coverage
        list_of_layer_types, allocate_list_of_layer_types
   implicit none
 
-  integer, parameter :: num_manifest = 37
+  integer, parameter :: num_manifest = 40
   character(64), dimension(num_manifest) :: manifest_names
   character(64), dimension(num_manifest) :: manifest_tests
   logical :: success, found
@@ -25,7 +25,7 @@ program test_io_layer_coverage
        "maxpool1d", "maxpool2d", "maxpool3d", &
        "neural_operator", "orthogonal_attention", "orthogonal_nop", &
        "pad1d", "pad2d", "pad3d", "recurrent", "reshape", &
-       "spectral_filter" ]
+       "spectral_filter", "attention", "router", "moe_combine" ]
 
   manifest_tests = [ character(64) :: &
        "test_io_layer_matrix", "test_io_layer_matrix", &
@@ -47,7 +47,8 @@ program test_io_layer_coverage
        "test_io_layer_matrix", "test_io_layer_matrix", &
        "test_io_layer_matrix", "test_recurrent_layer", &
        "test_io_layer_matrix", &
-       "test_onnx_nop" ]
+       "test_onnx_nop", "test_multihead_attention_layer", &
+       "test_router_layer", "test_moe_combine_layer" ]
 
   if(size(manifest_names).ne.size(manifest_tests))then
      success = .false.
