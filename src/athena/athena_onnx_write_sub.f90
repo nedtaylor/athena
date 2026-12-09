@@ -14,6 +14,9 @@ submodule(athena__onnx) athena__onnx_write_submodule
   use, intrinsic :: iso_fortran_env, only: int64
   use coreutils, only: real32, to_lower, to_camel_case
 
+  integer, parameter :: onnx_opset_import = 28
+  !! ONNX opset version written to exported models
+
 contains
 
 !###############################################################################
@@ -773,7 +776,10 @@ contains
     if(stat .eq. 0) call write_json_line(unit, '  },', stat)
     if(stat .eq. 0) call write_json_line(unit, '  "opsetImport": [', stat)
     if(stat .eq. 0) call write_json_line(unit, '    {', stat)
-    if(stat .eq. 0) call write_json_line(unit, '      "version": "17"', stat)
+    if(stat .eq. 0)then
+       write(line,'("      ""version"": """,I0,"""")') onnx_opset_import
+       call write_json_line(unit, trim(line), stat)
+    end if
     if(stat .eq. 0) call write_json_line(unit, '    }', stat)
     if(stat .eq. 0) call write_json_line(unit, '  ]', stat)
     if(stat .eq. 0) call write_json_line(unit, '}', stat)

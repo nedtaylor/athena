@@ -14,6 +14,7 @@ module athena__onnx_utils
 
   public :: emit_node
   public :: emit_squeeze_node
+  public :: emit_split_node
   public :: emit_constant_int64
   public :: emit_constant_float
   public :: emit_constant_of_shape_float
@@ -102,6 +103,55 @@ contains
          in1=input, in2=axes_input)
 
   end subroutine emit_squeeze_node
+!###############################################################################
+
+
+!###############################################################################
+  subroutine emit_split_node(name, input, outputs, axis, num_outputs, &
+       nodes, num_nodes)
+    !! Emit an opset-18+ Split node with multiple outputs
+    implicit none
+
+    ! Arguments
+    character(*), intent(in) :: name, input
+    !! Node name and data input tensor name
+    character(*), dimension(:), intent(in) :: outputs
+    !! Output tensor names
+    integer, intent(in) :: axis
+    !! Axis to split along
+    integer, intent(in) :: num_outputs
+    !! Number of output tensors
+    type(onnx_node_type), intent(inout), dimension(:) :: nodes
+    !! Node accumulator array
+    integer, intent(inout) :: num_nodes
+    !! Current number of populated nodes
+
+    ! Local variables
+    character(256) :: attr_str
+    !! Serialized ONNX attributes
+    integer :: i
+    !! Output loop index
+
+    if(size(outputs) .ne. num_outputs)then
+       return
+    end if
+
+    write(attr_str,'("        ""attribute"": [{""name"": ""axis"", ""i"": """,I0,&
+         &" "", ""type"": ""INT""}, {""name"": ""num_outputs"", ""i"": """,I0,&
+         &" "", ""type"": ""INT""}]")') axis, num_outputs
+
+    num_nodes = num_nodes + 1
+    nodes(num_nodes)%name = trim(name)
+    nodes(num_nodes)%op_type = 'Split'
+    allocate(nodes(num_nodes)%inputs(1))
+    nodes(num_nodes)%inputs(1) = trim(input)
+    allocate(nodes(num_nodes)%outputs(num_outputs))
+    do i = 1, num_outputs
+       nodes(num_nodes)%outputs(i) = trim(outputs(i))
+    end do
+    nodes(num_nodes)%attributes_json = trim(attr_str)
+
+  end subroutine emit_split_node
 !###############################################################################
 
 

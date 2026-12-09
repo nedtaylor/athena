@@ -13,10 +13,15 @@ module athena__multihead_attention_layer
   !! `num_outputs` must be divisible by `num_heads`.
   use coreutils, only: real32, stop_program
   use athena__base_layer, only: learnable_layer_type, base_layer_type
-  use athena__misc_types, only: base_actv_type, base_init_type
+  use athena__misc_types, only: base_actv_type, base_init_type, &
+       onnx_node_type, onnx_initialiser_type, &
+       ATHENA_ONNX_OK, ATHENA_ONNX_INVALID
   use diffstruc, only: array_type, matmul, operator(+)
   use athena__diffstruc_extd, only: multihead_attention
   use athena__initialiser_data, only: data_init_type
+  use athena__onnx_utils, only: emit_node, emit_activation_node, &
+       emit_split_node
+  use athena__onnx_nop_utils, only: emit_float_initialiser
   implicit none
 
 
@@ -52,6 +57,8 @@ module athena__multihead_attention_layer
 
      procedure, pass(this) :: forward => forward_attention
      !! Forward propagation
+     procedure, pass(this) :: export_onnx_layer => export_onnx_attention
+     !! Export the attention layer to ONNX
 
      final :: finalise_attention
      !! Finalise the attention layer
@@ -266,6 +273,7 @@ contains
 
     this%name = "attention"
     this%type = "attn"
+    this%onnx_exportable = .true.
     this%input_rank = 2
     this%output_rank = 2
     this%num_outputs = num_outputs
@@ -858,6 +866,233 @@ contains
     end do
 
   end subroutine forward_attention
+!###############################################################################
+
+
+!###############################################################################
+  subroutine export_onnx_attention( &
+       this, prefix, input_names, &
+       nodes, num_nodes, max_nodes, &
+       inits, num_inits, max_inits, &
+       status, errmsg, format, is_last_layer &
+  )
+    !! Export the attention layer using the ONNX Attention operator
+    implicit none
+
+    ! Arguments
+    class(multihead_attention_layer_type), intent(in) :: this
+    !! Instance of the attention layer
+    character(*), intent(in) :: prefix
+    !! Node name prefix (e.g. "node_2")
+    character(*), dimension(:), intent(in) :: input_names
+    !! Fully-qualified upstream tensor names
+    type(onnx_node_type), intent(inout), dimension(:) :: nodes
+    !! Node accumulator array
+    integer, intent(inout) :: num_nodes
+    !! Current number of nodes
+    integer, intent(in) :: max_nodes
+    !! Maximum node capacity
+    type(onnx_initialiser_type), intent(inout), dimension(:) :: inits
+    !! Initialiser accumulator array
+    integer, intent(inout) :: num_inits
+    !! Current number of initialisers
+    integer, intent(in) :: max_inits
+    !! Maximum initialiser capacity
+    integer, optional, intent(out) :: status
+    !! Export status
+    character(*), optional, intent(out) :: errmsg
+    !! Export error message
+    integer, optional, intent(in) :: format
+    !! Export format selector
+    logical, optional, intent(in) :: is_last_layer
+    !! Whether this is the last non-input layer
+
+    ! Local variables
+    integer :: p_qkv, p_bqkv, p_wo, p_bo
+    !! Parameter indices
+    integer :: f_proj
+    !! Fused QKV feature count
+    real(real32) :: scale
+    !! Attention scale
+    character(128) :: input_t, qkv_mm, qkv_b, qkv_used
+    !! Main graph tensor names
+    character(128) :: q_name, k_name, v_name, attn_out
+    !! Attention tensor names
+    character(128) :: out_mm, out_b, act_out, final_out
+    !! Output projection tensor names
+    character(128) :: split_outputs(3)
+    !! Split output tensor names
+    character(128) :: activation_name
+    !! Activation name used in the output suffix
+    character(256) :: buffer
+    !! Numeric formatting buffer
+    character(2048) :: attn_attr
+    !! Attention attributes JSON
+    character(2048) :: transpose_attr
+    !! Transpose attributes JSON
+    character(1) :: causal_value
+    !! Causal attribute digit
+
+    if(present(status)) status = ATHENA_ONNX_OK
+    if(present(errmsg)) errmsg = ''
+
+    if(this%num_inputs .lt. 1 .or. this%num_outputs .lt. 1 .or. &
+         this%num_heads .lt. 1 .or. this%head_dim .lt. 1)then
+       if(present(status)) status = ATHENA_ONNX_INVALID
+       if(present(errmsg)) errmsg = 'attention export: invalid dimensions'
+       return
+    end if
+    if(mod(this%num_outputs, this%num_heads) .ne. 0)then
+       if(present(status)) status = ATHENA_ONNX_INVALID
+       if(present(errmsg)) errmsg = &
+            'attention export: num_outputs must be divisible by num_heads'
+       return
+    end if
+    if(size(input_names) .lt. 1 .or. len_trim(input_names(1)) .eq. 0)then
+       if(present(status)) status = ATHENA_ONNX_INVALID
+       if(present(errmsg)) errmsg = 'attention export: missing input tensor'
+       return
+    end if
+    if(num_nodes + 12 .gt. max_nodes)then
+       if(present(status)) status = ATHENA_ONNX_INVALID
+       if(present(errmsg)) errmsg = 'attention export: node capacity exceeded'
+       return
+    end if
+    if(num_inits + 4 .gt. max_inits)then
+       if(present(status)) status = ATHENA_ONNX_INVALID
+       if(present(errmsg)) errmsg = &
+            'attention export: initialiser capacity exceeded'
+       return
+    end if
+
+    if(this%use_bias)then
+       p_qkv = 1
+       p_bqkv = 2
+       p_wo = 3
+       p_bo = 4
+    else
+       p_qkv = 1
+       p_bqkv = 0
+       p_wo = 2
+       p_bo = 0
+    end if
+    f_proj = 3*this%num_outputs
+    scale = 1.0_real32 / sqrt(real(this%head_dim, real32))
+
+    write(input_t,'(A,"_attn_input_t")') trim(prefix)
+    write(qkv_mm,'(A,"_attn_qkv_mm")') trim(prefix)
+    write(qkv_b,'(A,"_attn_qkv_b")') trim(prefix)
+    write(q_name,'(A,"_attn_q")') trim(prefix)
+    write(k_name,'(A,"_attn_k")') trim(prefix)
+    write(v_name,'(A,"_attn_v")') trim(prefix)
+    write(attn_out,'(A,"_attn_context")') trim(prefix)
+    write(out_mm,'(A,"_attn_out_mm")') trim(prefix)
+    write(out_b,'(A,"_attn_out_b")') trim(prefix)
+    write(act_out,'(A,"_attn_act")') trim(prefix)
+
+    transpose_attr = '        "attribute": [{"name": "perm", '// &
+         '"ints": ["0", "2", "1"], "type": "INTS"}]'
+
+    ! Input [batch, features, sequence] -> [batch, sequence, features]
+    call emit_node('Transpose', trim(prefix)//'_attn_input_transpose', &
+         trim(input_t), trim(transpose_attr), nodes, num_nodes, &
+         in1=trim(input_names(1)))
+
+    ! Fused QKV projection. Column-major W[out,in] with dims [in,out] gives
+    ! the row-major transposed matrix required by MatMul.
+    call emit_float_initialiser( &
+         trim(prefix)//'_attn_Wqkv', this%params(p_qkv)%val(:,1), &
+         [this%num_inputs, f_proj], inits, num_inits &
+    )
+    call emit_node('MatMul', trim(prefix)//'_attn_qkv_matmul', &
+         trim(qkv_mm), '', nodes, num_nodes, &
+         in1=trim(input_t), in2=trim(prefix)//'_attn_Wqkv')
+    qkv_used = qkv_mm
+
+    if(this%use_bias)then
+       call emit_float_initialiser( &
+            trim(prefix)//'_attn_bqkv', this%params(p_bqkv)%val(:,1), &
+            [f_proj], inits, num_inits &
+       )
+       call emit_node('Add', trim(prefix)//'_attn_qkv_add', &
+            trim(qkv_b), '', nodes, num_nodes, &
+            in1=trim(qkv_mm), in2=trim(prefix)//'_attn_bqkv')
+       qkv_used = qkv_b
+    end if
+
+    split_outputs(1) = q_name
+    split_outputs(2) = k_name
+    split_outputs(3) = v_name
+    call emit_split_node( &
+         trim(prefix)//'_attn_split', trim(qkv_used), split_outputs, &
+         -1, 3, nodes, num_nodes &
+    )
+
+    causal_value = '0'
+    if(this%causal) causal_value = '1'
+    write(buffer,'(F0.8)') scale
+    attn_attr = '        "attribute": ['// &
+         '{"name": "q_num_heads", "i": "'//trim(adjustl(to_int(this%num_heads)))//'", "type": "INT"}, '// &
+         '{"name": "kv_num_heads", "i": "'//trim(adjustl(to_int(this%num_heads)))//'", "type": "INT"}, '// &
+         '{"name": "is_causal", "i": "'//causal_value//'", "type": "INT"}, '// &
+         '{"name": "scale", "f": '//trim(adjustl(buffer))//', "type": "FLOAT"}]'
+    call emit_node('Attention', trim(prefix)//'_attn', &
+         trim(attn_out), trim(attn_attr), nodes, num_nodes, &
+         in1=trim(q_name), in2=trim(k_name), in3=trim(v_name))
+
+    call emit_float_initialiser( &
+         trim(prefix)//'_attn_Wo', this%params(p_wo)%val(:,1), &
+         [this%num_outputs, this%num_outputs], inits, num_inits &
+    )
+    call emit_node('MatMul', trim(prefix)//'_attn_out_matmul', &
+         trim(out_mm), '', nodes, num_nodes, &
+         in1=trim(attn_out), in2=trim(prefix)//'_attn_Wo')
+    out_b = out_mm
+
+    if(this%use_bias)then
+       call emit_float_initialiser( &
+            trim(prefix)//'_attn_bo', this%params(p_bo)%val(:,1), &
+            [this%num_outputs], inits, num_inits &
+       )
+       call emit_node('Add', trim(prefix)//'_attn_out_add', &
+            trim(out_b), '', nodes, num_nodes, &
+            in1=trim(out_mm), in2=trim(prefix)//'_attn_bo')
+    end if
+
+    if(.not.this%activation%is_none)then
+       activation_name = trim(adjustl(this%activation%name))
+       call emit_activation_node( &
+            activation_name, trim(act_out), trim(out_b), &
+            nodes, num_nodes, max_nodes, activation=this%activation &
+       )
+       final_out = trim(prefix)//'_'//trim(activation_name)//'_output'
+       call emit_node('Transpose', trim(prefix)//'_attn_output_transpose', &
+            trim(final_out), trim(transpose_attr), nodes, num_nodes, &
+            in1=trim(act_out)//'_'//trim(activation_name)//'_output')
+    else
+       final_out = trim(prefix)//'_output'
+       call emit_node('Transpose', trim(prefix)//'_attn_output_transpose', &
+            trim(final_out), trim(transpose_attr), nodes, num_nodes, &
+            in1=trim(out_b))
+    end if
+
+    if(present(status)) status = ATHENA_ONNX_OK
+    if(present(errmsg)) errmsg = ''
+
+  end subroutine export_onnx_attention
+!###############################################################################
+  pure function to_int(value) result(text)
+    !! Convert an integer to a trimmed string
+    implicit none
+
+    integer, intent(in) :: value
+    !! Value to convert
+    character(32) :: text
+    !! Converted text
+
+    write(text,'(I0)') value
+
+  end function to_int
 !###############################################################################
 
 end module athena__multihead_attention_layer

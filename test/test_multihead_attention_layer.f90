@@ -4,7 +4,7 @@ program test_multihead_attention_layer
   use athena, only: &
        multihead_attention_layer_type, read_multihead_attention_layer, &
        base_layer_type, network_type, input_layer_type, &
-       sgd_optimiser_type, write_onnx, ATHENA_ONNX_UNSUPPORTED
+       sgd_optimiser_type, write_onnx, ATHENA_ONNX_OK
   use athena__container_layer, only: &
        list_of_layer_types, allocate_list_of_layer_types
   use diffstruc, only: array_type, squared
@@ -493,7 +493,7 @@ program test_multihead_attention_layer
 
 
 !-------------------------------------------------------------------------------
-! Test 8: network compile/predict and ONNX unsupported
+! Test 8: network compile/predict and ONNX export
 !-------------------------------------------------------------------------------
   write(*,*) "Test 8: network smoke test..."
   block
@@ -526,24 +526,87 @@ program test_multihead_attention_layer
        write(0,*) 'attention network produced non-finite output'
     end if
 
-    inquire(file='test_multihead_attention_unsupported.json', exist=exists)
+    inquire(file='test_multihead_attention_onnx.json', exist=exists)
     if(exists)then
        open(newunit=unit_tmp, &
-            file='test_multihead_attention_unsupported.json', status='old')
+            file='test_multihead_attention_onnx.json', status='old')
        close(unit_tmp, status='delete')
     end if
-    call write_onnx('test_multihead_attention_unsupported.json', net, &
+    call write_onnx('test_multihead_attention_onnx.json', net, &
          status=status, errmsg=errmsg)
-    inquire(file='test_multihead_attention_unsupported.json', exist=exists)
-    if(status .ne. ATHENA_ONNX_UNSUPPORTED .or. exists)then
+    inquire(file='test_multihead_attention_onnx.json', exist=exists)
+    if(status .ne. ATHENA_ONNX_OK .or. .not.exists)then
        success = .false.
-       write(0,*) 'ONNX export did not reject the attention layer cleanly'
+       write(0,*) 'ONNX export failed for the attention layer'
        write(0,*) trim(errmsg)
        if(exists)then
           open(newunit=unit_tmp, &
-               file='test_multihead_attention_unsupported.json', status='old')
+               file='test_multihead_attention_onnx.json', status='old')
           close(unit_tmp, status='delete')
        end if
+    else
+       block
+         logical :: found_opset, found_attention, found_split
+         logical :: found_q_heads, found_kv_heads, found_causal, found_scale
+         character(512) :: line
+         integer :: ios, onnx_unit
+         found_opset = .false.
+         found_attention = .false.
+         found_split = .false.
+         found_q_heads = .false.
+         found_kv_heads = .false.
+         found_causal = .false.
+         found_scale = .false.
+         open(newunit=onnx_unit, &
+              file='test_multihead_attention_onnx.json', status='old')
+         do
+            read(onnx_unit,'(A)',iostat=ios) line
+            if(ios .ne. 0) exit
+            if(index(line,'"version": "28"') .gt. 0) found_opset = .true.
+            if(index(line,'"opType": "Attention"') .gt. 0) &
+                 found_attention = .true.
+            if(index(line,'"opType": "Split"') .gt. 0) found_split = .true.
+            if(index(line,'"name": "q_num_heads"') .gt. 0) &
+                 found_q_heads = .true.
+            if(index(line,'"name": "kv_num_heads"') .gt. 0) &
+                 found_kv_heads = .true.
+            if(index(line,'"name": "is_causal"') .gt. 0) &
+                 found_causal = .true.
+            if(index(line,'"name": "scale"') .gt. 0) found_scale = .true.
+         end do
+         close(onnx_unit)
+         if(.not.found_opset)then
+            success = .false.
+            write(0,*) 'ONNX attention export did not declare opset 28'
+         end if
+         if(.not.found_attention)then
+            success = .false.
+            write(0,*) 'ONNX attention export did not emit an Attention node'
+         end if
+         if(.not.found_split)then
+            success = .false.
+            write(0,*) 'ONNX attention export did not emit a Split node'
+         end if
+         if(.not.found_q_heads)then
+            success = .false.
+            write(0,*) 'ONNX attention export missing q_num_heads attribute'
+         end if
+         if(.not.found_kv_heads)then
+            success = .false.
+            write(0,*) 'ONNX attention export missing kv_num_heads attribute'
+         end if
+         if(.not.found_causal)then
+            success = .false.
+            write(0,*) 'ONNX attention export missing is_causal attribute'
+         end if
+         if(.not.found_scale)then
+            success = .false.
+            write(0,*) 'ONNX attention export missing scale attribute'
+         end if
+       end block
+       open(newunit=unit_tmp, &
+            file='test_multihead_attention_onnx.json', status='old')
+       close(unit_tmp, status='delete')
     end if
   end block
 
