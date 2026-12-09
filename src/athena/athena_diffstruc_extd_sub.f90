@@ -534,6 +534,522 @@ contains
 
 
 !###############################################################################
+  module function topk_renorm_array(input, top_k) result(output)
+    !! Keep the largest `top_k` probabilities per sample and renormalise.
+    !!
+    !! The forward pass stores the selection mask on the result node. The
+    !! backward pass treats that mask as constant and differentiates only the
+    !! selected probabilities, so gradients reach the upstream router weights.
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in), target :: input
+    !! Input probabilities, [num_experts, tokens]
+    integer, intent(in) :: top_k
+    !! Number of experts to keep per token
+    type(array_type), pointer :: output
+    !! Masked and renormalised probabilities
+
+    ! Local variables
+    integer :: s, kk, idx(1)
+    !! Token index and selected expert index
+    real(real32) :: total
+    !! Sum of the selected probabilities
+
+    if(top_k .lt. 1 .or. top_k .gt. size(input%val,1))then
+       call stop_program( &
+            "topk_renorm: top_k must be between 1 and num_experts" &
+       )
+       output => input%create_result()
+       return
+    end if
+
+    output => input%create_result()
+    allocate(output%mask(size(input%val,1), size(input%val,2)))
+    output%mask = .false.
+
+    do s = 1, size(input%val, 2)
+       do kk = 1, top_k
+          idx = maxloc(input%val(:,s), mask=.not.output%mask(:,s))
+          output%mask(idx(1),s) = .true.
+       end do
+       total = sum(input%val(:,s), mask=output%mask(:,s))
+       output%val(:,s) = 0._real32
+       where(output%mask(:,s))
+          output%val(:,s) = input%val(:,s) / total
+       end where
+    end do
+
+    output%value_partial_ok = .true.
+    output%get_partial_left => get_partial_topk_renorm
+    output%get_partial_left_val => get_partial_topk_renorm_val
+    output%get_partial_left_val_sum => get_partial_topk_renorm_val_sum
+    if(input%requires_grad)then
+       output%requires_grad = .true.
+       output%is_forward = input%is_forward
+       call set_operation(output, 'topk_renorm')
+       output%left_operand => canonical(input)
+    end if
+
+  end function topk_renorm_array
+!-------------------------------------------------------------------------------
+  function get_partial_topk_renorm(this, upstream_grad) result(output)
+    !! Get partial derivative of top-k renormalisation
+    implicit none
+
+    class(array_type), intent(inout) :: this
+    type(array_type), intent(in) :: upstream_grad
+    type(array_type) :: output
+
+    call output%allocate(array_shape=shape(this%left_operand%val))
+    call get_partial_topk_renorm_val(this, upstream_grad%val, output%val)
+
+  end function get_partial_topk_renorm
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_topk_renorm_val(this, upstream_grad, output)
+    !! Value-level partial derivative of the top-k renormalisation
+    implicit none
+
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), intent(out) :: output
+
+    integer :: s
+    !! Sample/token index
+    real(real32) :: total, dot
+    !! Sum of selected probabilities and selected upstream dot product
+
+    output = 0._real32
+    if(.not.allocated(this%mask)) return
+    do s = 1, size(upstream_grad, 2)
+       total = sum(this%left_operand%val(:,s), mask=this%mask(:,s))
+       dot = sum( &
+            upstream_grad(:,s) * this%left_operand%val(:,s), &
+            mask=this%mask(:,s) &
+       )
+       where(this%mask(:,s))
+          output(:,s) = (upstream_grad(:,s) - dot / total) / total
+       end where
+    end do
+
+  end subroutine get_partial_topk_renorm_val
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_topk_renorm_val_sum( &
+       this, upstream_grad, output &
+  )
+    !! Sample-summed partial derivative of the top-k renormalisation
+    implicit none
+
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:), intent(out) :: output
+
+    integer :: e, s
+    !! Element and sample/token indices
+    real(real32) :: total, dot
+    !! Sum of selected probabilities and selected upstream dot product
+
+    output = 0._real32
+    if(.not.allocated(this%mask)) return
+    do s = 1, size(upstream_grad, 2)
+       total = sum(this%left_operand%val(:,s), mask=this%mask(:,s))
+       dot = sum( &
+            upstream_grad(:,s) * this%left_operand%val(:,s), &
+            mask=this%mask(:,s) &
+       )
+       do e = 1, size(this%left_operand%val, 1)
+          if(this%mask(e,s))then
+             output(e) = output(e) + &
+                  (upstream_grad(e,s) - dot / total) / total
+          end if
+       end do
+    end do
+
+  end subroutine get_partial_topk_renorm_val_sum
+!###############################################################################
+
+
+!###############################################################################
+  module function moe_combine_array( &
+       gates, experts, num_experts, num_features &
+  ) result(output)
+    !! Mixture-of-experts weighted sum
+    !!
+    !! Supports both athena tensor conventions:
+    !! - rank-1 logical gates `[num_experts]` with tokens in `%val` columns;
+    !! - rank-2 logical gates `[num_experts, tokens]` with one sequence per
+    !!   sample column.
+    !!
+    !! `experts` stacks the expert outputs along the first logical dimension.
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in), target :: gates
+    !! Router gates
+    class(array_type), intent(in), target :: experts
+    !! Stacked expert outputs
+    integer, intent(in) :: num_experts
+    !! Number of experts
+    integer, intent(in) :: num_features
+    !! Number of features per expert
+    type(array_type), pointer :: output
+    !! Combined output
+
+    ! Local variables
+    integer :: e, f, s, t
+    !! Expert, feature, token, and sample indices
+    integer :: index_gate, index_expert, index_output
+    !! Packed component indices
+    integer :: num_tokens, num_samples
+    !! Token and sample counts
+    logical :: rank2
+    !! Whether the operands use rank-2 logical shapes
+    real(real32) :: acc
+    !! Accumulated weighted sum
+
+    rank2 = size(gates%shape) .gt. 1
+
+    if(rank2)then
+       if(size(gates%shape) .ne. 2)then
+          call stop_program("moe_combine: gates must be rank 1 or 2")
+          output => gates%create_result()
+          return
+       end if
+       if(gates%shape(1) .ne. num_experts)then
+          call stop_program("moe_combine: gate shape does not match num_experts")
+          output => gates%create_result()
+          return
+       end if
+       num_tokens = gates%shape(2)
+       num_samples = size(gates%val, 2)
+       if(size(gates%val,1) .ne. num_experts*num_tokens)then
+          call stop_program("moe_combine: gate storage does not match its shape")
+          output => gates%create_result()
+          return
+       end if
+       if(size(experts%val,1) .ne. num_experts*num_features*num_tokens)then
+          call stop_program( &
+               "moe_combine: stacked expert shape does not match dimensions" &
+          )
+          output => gates%create_result()
+          return
+       end if
+       if(size(experts%val,2) .ne. num_samples)then
+          call stop_program( &
+               "moe_combine: gates and experts must have the same sample count" &
+          )
+          output => gates%create_result()
+          return
+       end if
+
+       output => gates%create_result([num_features, num_tokens, num_samples])
+       allocate(output%indices(4))
+       output%indices = [num_experts, num_features, num_tokens, 1]
+
+       do s = 1, num_samples
+          do t = 1, num_tokens
+             do f = 1, num_features
+                acc = 0._real32
+                do e = 1, num_experts
+                   index_gate = e + (t-1)*num_experts
+                   index_expert = (e-1)*num_features*num_tokens + f + &
+                        (t-1)*num_features
+                   acc = acc + gates%val(index_gate,s) * &
+                        experts%val(index_expert,s)
+                end do
+                index_output = f + (t-1)*num_features
+                output%val(index_output,s) = acc
+             end do
+          end do
+       end do
+    else
+       if(size(gates%val,1) .ne. num_experts)then
+          call stop_program("moe_combine: gate shape does not match num_experts")
+          output => gates%create_result()
+          return
+       end if
+       num_tokens = size(gates%val,2)
+       num_samples = num_tokens
+       if(size(experts%val,1) .ne. num_experts*num_features)then
+          call stop_program( &
+               "moe_combine: stacked expert shape does not match dimensions" &
+          )
+          output => gates%create_result()
+          return
+       end if
+       if(size(experts%val,2) .ne. num_samples)then
+          call stop_program( &
+               "moe_combine: gates and experts must have the same sample count" &
+          )
+          output => gates%create_result()
+          return
+       end if
+
+       output => gates%create_result([num_features, num_samples])
+       allocate(output%indices(4))
+       output%indices = [num_experts, num_features, num_tokens, 0]
+
+       do s = 1, num_samples
+          do f = 1, num_features
+             acc = 0._real32
+             do e = 1, num_experts
+                acc = acc + gates%val(e,s) * &
+                     experts%val((e-1)*num_features + f, s)
+             end do
+             output%val(f,s) = acc
+          end do
+       end do
+    end if
+
+    output%value_partial_ok = .true.
+    output%get_partial_left => get_partial_moe_combine_left
+    output%get_partial_right => get_partial_moe_combine_right
+    output%get_partial_left_val => get_partial_moe_combine_left_val
+    output%get_partial_right_val => get_partial_moe_combine_right_val
+    output%get_partial_left_val_sum => get_partial_moe_combine_left_val_sum
+    output%get_partial_right_val_sum => get_partial_moe_combine_right_val_sum
+    if(gates%requires_grad .or. experts%requires_grad)then
+       output%requires_grad = .true.
+       output%is_forward = gates%is_forward .or. experts%is_forward
+       call set_operation(output, 'moe_combine')
+       output%left_operand => canonical(gates)
+       output%right_operand => canonical(experts)
+    end if
+
+  end function moe_combine_array
+!-------------------------------------------------------------------------------
+  function get_partial_moe_combine_left(this, upstream_grad) result(output)
+    !! Get partial derivative with respect to the gates
+    implicit none
+
+    class(array_type), intent(inout) :: this
+    type(array_type), intent(in) :: upstream_grad
+    type(array_type) :: output
+
+    call output%allocate(array_shape=shape(this%left_operand%val))
+    call get_partial_moe_combine_left_val(this, upstream_grad%val, output%val)
+
+  end function get_partial_moe_combine_left
+!-------------------------------------------------------------------------------
+  function get_partial_moe_combine_right(this, upstream_grad) result(output)
+    !! Get partial derivative with respect to the stacked expert outputs
+    implicit none
+
+    class(array_type), intent(inout) :: this
+    type(array_type), intent(in) :: upstream_grad
+    type(array_type) :: output
+
+    call output%allocate(array_shape=shape(this%right_operand%val))
+    call get_partial_moe_combine_right_val(this, upstream_grad%val, output%val)
+
+  end function get_partial_moe_combine_right
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_moe_combine_left_val( &
+       this, upstream_grad, output &
+  )
+    !! Value-level partial derivative with respect to the gates
+    implicit none
+
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), intent(out) :: output
+
+    integer :: e, f, s, t
+    integer :: index_gate, index_expert, index_output
+    integer :: num_experts, num_features, num_tokens
+    logical :: rank2
+
+    num_experts = this%indices(1)
+    num_features = this%indices(2)
+    num_tokens = this%indices(3)
+    rank2 = this%indices(4) .ne. 0
+    output = 0._real32
+
+    if(rank2)then
+       do s = 1, size(upstream_grad, 2)
+          do t = 1, num_tokens
+             do e = 1, num_experts
+                do f = 1, num_features
+                   index_gate = e + (t-1)*num_experts
+                   index_expert = (e-1)*num_features*num_tokens + f + &
+                        (t-1)*num_features
+                   index_output = f + (t-1)*num_features
+                   output(index_gate,s) = output(index_gate,s) + &
+                        upstream_grad(index_output,s) * &
+                        this%right_operand%val(index_expert,s)
+                end do
+             end do
+          end do
+       end do
+    else
+       do s = 1, size(upstream_grad, 2)
+          do e = 1, num_experts
+             do f = 1, num_features
+                output(e,s) = output(e,s) + &
+                     upstream_grad(f,s) * &
+                     this%right_operand%val((e-1)*num_features + f, s)
+             end do
+          end do
+       end do
+    end if
+
+  end subroutine get_partial_moe_combine_left_val
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_moe_combine_right_val( &
+       this, upstream_grad, output &
+  )
+    !! Value-level partial derivative with respect to the stacked experts
+    implicit none
+
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), intent(out) :: output
+
+    integer :: e, f, s, t
+    integer :: index_gate, index_expert, index_output
+    integer :: num_experts, num_features, num_tokens
+    logical :: rank2
+
+    num_experts = this%indices(1)
+    num_features = this%indices(2)
+    num_tokens = this%indices(3)
+    rank2 = this%indices(4) .ne. 0
+    output = 0._real32
+
+    if(rank2)then
+       do s = 1, size(upstream_grad, 2)
+          do t = 1, num_tokens
+             do e = 1, num_experts
+                do f = 1, num_features
+                   index_gate = e + (t-1)*num_experts
+                   index_expert = (e-1)*num_features*num_tokens + f + &
+                        (t-1)*num_features
+                   index_output = f + (t-1)*num_features
+                   output(index_expert,s) = &
+                        this%left_operand%val(index_gate,s) * &
+                        upstream_grad(index_output,s)
+                end do
+             end do
+          end do
+       end do
+    else
+       do s = 1, size(upstream_grad, 2)
+          do e = 1, num_experts
+             do f = 1, num_features
+                output((e-1)*num_features + f, s) = &
+                     this%left_operand%val(e,s) * upstream_grad(f,s)
+             end do
+          end do
+       end do
+    end if
+
+  end subroutine get_partial_moe_combine_right_val
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_moe_combine_left_val_sum( &
+       this, upstream_grad, output &
+  )
+    !! Sample-summed partial derivative with respect to the gates
+    implicit none
+
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:), intent(out) :: output
+
+    integer :: e, f, s, t
+    integer :: index_expert, index_output
+    integer :: num_experts, num_features, num_tokens
+    logical :: rank2
+
+    num_experts = this%indices(1)
+    num_features = this%indices(2)
+    num_tokens = this%indices(3)
+    rank2 = this%indices(4) .ne. 0
+    output = 0._real32
+
+    if(rank2)then
+       do s = 1, size(upstream_grad, 2)
+          do t = 1, num_tokens
+             do e = 1, num_experts
+                do f = 1, num_features
+                   index_expert = (e-1)*num_features*num_tokens + f + &
+                        (t-1)*num_features
+                   index_output = f + (t-1)*num_features
+                   output(e + (t-1)*num_experts) = &
+                        output(e + (t-1)*num_experts) + &
+                        upstream_grad(index_output,s) * &
+                        this%right_operand%val(index_expert,s)
+                end do
+             end do
+          end do
+       end do
+    else
+       do s = 1, size(upstream_grad, 2)
+          do e = 1, num_experts
+             do f = 1, num_features
+                output(e) = output(e) + &
+                     upstream_grad(f,s) * &
+                     this%right_operand%val((e-1)*num_features + f, s)
+             end do
+          end do
+       end do
+    end if
+
+  end subroutine get_partial_moe_combine_left_val_sum
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_moe_combine_right_val_sum( &
+       this, upstream_grad, output &
+  )
+    !! Sample-summed partial derivative with respect to the stacked experts
+    implicit none
+
+    class(array_type), intent(in) :: this
+    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:), intent(out) :: output
+
+    integer :: e, f, s, t
+    integer :: index_gate, index_expert, index_output
+    integer :: num_experts, num_features, num_tokens
+    logical :: rank2
+
+    num_experts = this%indices(1)
+    num_features = this%indices(2)
+    num_tokens = this%indices(3)
+    rank2 = this%indices(4) .ne. 0
+    output = 0._real32
+
+    if(rank2)then
+       do s = 1, size(upstream_grad, 2)
+          do t = 1, num_tokens
+             do e = 1, num_experts
+                do f = 1, num_features
+                   index_gate = e + (t-1)*num_experts
+                   index_expert = (e-1)*num_features*num_tokens + f + &
+                        (t-1)*num_features
+                   index_output = f + (t-1)*num_features
+                   output(index_expert) = output(index_expert) + &
+                        this%left_operand%val(index_gate,s) * &
+                        upstream_grad(index_output,s)
+                end do
+             end do
+          end do
+       end do
+    else
+       do s = 1, size(upstream_grad, 2)
+          do e = 1, num_experts
+             do f = 1, num_features
+                output((e-1)*num_features + f) = &
+                     output((e-1)*num_features + f) + &
+                     this%left_operand%val(e,s) * upstream_grad(f,s)
+             end do
+          end do
+       end do
+    end if
+
+  end subroutine get_partial_moe_combine_right_val_sum
+!###############################################################################
+
+
+!###############################################################################
   module function swish_array(input, beta) result(output)
     !! Swish activation function
     implicit none
