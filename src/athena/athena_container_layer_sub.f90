@@ -45,6 +45,9 @@ submodule(athena__container_layer) athena__container_layer_submodule
   use athena__orthogonal_nop_block, only: read_orthogonal_nop_block
   use athena__recurrent_layer, only: read_recurrent_layer
   use athena__reshape_layer, only: read_reshape_layer, create_from_onnx_reshape_layer
+  use athena__router_layer, only: read_router_layer
+  use athena__moe_combine_layer, only: read_moe_combine_layer
+  use athena__multihead_attention_layer, only: read_multihead_attention_layer
 
   use athena__onnx_creators, only: &
        create_from_onnx_avgpool_layer, &
@@ -131,6 +134,7 @@ contains
          list_of_layer_types, &
          read_layer_container('actv', read_actv_layer), &
          read_layer_container('add', read_add_layer), &
+         read_layer_container('attention', read_multihead_attention_layer), &
          read_layer_container('avgpool1d', read_avgpool1d_layer), &
          read_layer_container('avgpool2d', read_avgpool2d_layer), &
          read_layer_container('avgpool3d', read_avgpool3d_layer), &
@@ -154,6 +158,7 @@ contains
          read_layer_container('maxpool1d', read_maxpool1d_layer), &
          read_layer_container('maxpool2d', read_maxpool2d_layer), &
          read_layer_container('maxpool3d', read_maxpool3d_layer), &
+         read_layer_container('moe_combine', read_moe_combine_layer), &
          read_layer_container('neural_operator', read_neural_operator_layer), &
          read_layer_container('fixed_lno', read_fixed_lno_layer), &
          read_layer_container('dynamic_lno', read_dynamic_lno_layer), &
@@ -166,7 +171,8 @@ contains
          read_layer_container('pad2d', read_pad2d_layer), &
          read_layer_container('pad3d', read_pad3d_layer), &
          read_layer_container('recurrent', read_recurrent_layer), &
-         read_layer_container('reshape', read_reshape_layer) &
+         read_layer_container('reshape', read_reshape_layer), &
+         read_layer_container('router', read_router_layer) &
     ]
     if(present(addit_list))then
        list_of_layer_types = [list_of_layer_types, addit_list]

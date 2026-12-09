@@ -1021,7 +1021,10 @@ contains
        i = i + 1
        if(i.gt.this%auto_graph%num_vertices) exit merge_loop
        layer_id = this%auto_graph%vertex(i)%id
-       if(this%model(layer_id)%layer%type.eq."merg") cycle merge_loop
+       select type(merge_layer => this%model(layer_id)%layer)
+       class is(merge_layer_type)
+          cycle merge_loop
+       end select
 
        ! get all child vertices
        parent_vertices = pack( &
@@ -1720,7 +1723,9 @@ contains
           class is(input_layer_type)
              select type(input)
              type is(graph_type)
-                call layer%set_input_graph( [ input(layer%index, :) ], input_requires_grad_ )
+                call layer%set_input_graph( &
+                     [ input(layer%index, :) ], input_requires_grad_ &
+                )
                 cycle
              class is(array_type)
                 if(layer%use_graph_input)then

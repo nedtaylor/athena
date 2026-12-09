@@ -17,6 +17,9 @@ module athena__diffstruc_extd
   public :: add_bias
   public :: add_bias_relu, add_bias_softmax
   public :: piecewise, softmax, swish, softplus
+  public :: topk_renorm
+  public :: moe_combine
+  public :: multihead_attention
   public :: huber
   public :: avgpool1d, avgpool2d, avgpool3d
   public :: maxpool1d, maxpool2d, maxpool3d
@@ -123,6 +126,46 @@ module athena__diffstruc_extd
        integer, intent(in) :: dim
        type(array_type), pointer :: output
      end function softmax_array
+  end interface
+
+  interface topk_renorm
+     module function topk_renorm_array(input, top_k) result(output)
+       !! Keep the largest `top_k` probabilities per sample and renormalise.
+       !! The selection mask is treated as a constant in the backward pass;
+       !! gradients flow through the selected probabilities.
+       class(array_type), intent(in), target :: input
+       integer, intent(in) :: top_k
+       type(array_type), pointer :: output
+     end function topk_renorm_array
+  end interface
+
+  interface moe_combine
+     module function moe_combine_array( &
+          gates, experts, num_experts, num_features &
+     ) result(output)
+       !! Mixture-of-experts weighted sum:
+       !!   output(f,s) = sum_e gates(e,s) * experts(e*F+f,s)
+       !! `experts` stacks the expert outputs along the first dimension.
+       class(array_type), intent(in), target :: gates
+       class(array_type), intent(in), target :: experts
+       integer, intent(in) :: num_experts, num_features
+       type(array_type), pointer :: output
+     end function moe_combine_array
+  end interface
+
+  interface multihead_attention
+     module function multihead_attention_array( &
+          qkv, num_heads, head_dim, causal &
+     ) result(output)
+       !! Multi-head scaled dot-product self-attention.
+       !! `qkv` contains fused Q, K and V blocks of shape
+       !! `[3*num_heads*head_dim, seq_len]`. The result has shape
+       !! `[num_heads*head_dim, seq_len]`.
+       class(array_type), intent(in), target :: qkv
+       integer, intent(in) :: num_heads, head_dim
+       logical, intent(in) :: causal
+       type(array_type), pointer :: output
+     end function multihead_attention_array
   end interface
 
   interface swish

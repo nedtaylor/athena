@@ -204,6 +204,17 @@ module athena
   !-----------------------------------------------------------------------------
   use athena__add_layer, only: add_layer_type, read_add_layer
   use athena__concat_layer, only: concat_layer_type, read_concat_layer
+  use athena__moe_combine_layer, only: &
+       moe_combine_layer_type, read_moe_combine_layer
+
+  ! Mixture-of-experts router layer
+  !-----------------------------------------------------------------------------
+  use athena__router_layer, only: router_layer_type, read_router_layer
+
+  ! Transformer multi-head self-attention layer
+  !-----------------------------------------------------------------------------
+  use athena__multihead_attention_layer, only: &
+       multihead_attention_layer_type, read_multihead_attention_layer
 
   ! Message passing layer types
   !-----------------------------------------------------------------------------

@@ -357,12 +357,14 @@ ONNX Compatibility
   * Duvenaud-style graph convolution
   * Kipf-style graph convolution
 * Neural operators
+* Multi-head self-attention (Transformer ``Attention`` operator, opset 23+)
 
 **Limitations:**
 
 * Some athena-specific features may not translate to ONNX
 * Graph-based layers (message passing) have limited ONNX support
 * Neural operators can be imported and exported by athena, but currently not supported by other frameworks
+* Mixture-of-experts router and combine layers are not currently exportable to ONNX
 
 Safety and Reliability
 ----------------------
@@ -413,8 +415,8 @@ Meanwhile, minor version updates (e.g., 1.0 to 1.1) should maintain compatibilit
 ONNX Version Issues
 ~~~~~~~~~~~~~~~~~~~
 
-* athena exports to ONNX IR version 8
-* Ensure target framework supports this version
+* athena declares ONNX opset **28** in exported models (it still writes IR version 8)
+* Ensure the target framework supports opset 28, or the ``Attention`` operator at opset 23+ for attention models
 * Some frameworks may need ONNX model conversion
 
 Next Steps

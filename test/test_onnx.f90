@@ -24,6 +24,25 @@ program test_onnx
 ! Round-trip through ONNX JSON and compare predictions.
 !-------------------------------------------------------------------------------
   call write_onnx('test_model.json', network)
+
+  block
+    logical :: found_opset
+    character(512) :: line
+    integer :: ios, file_unit
+    found_opset = .false.
+    open(newunit=file_unit, file='test_model.json', status='old', action='read')
+    do
+       read(file_unit,'(A)',iostat=ios) line
+       if(ios .ne. 0) exit
+       if(index(line,'"version": "28"') .gt. 0)then
+          found_opset = .true.
+          exit
+       end if
+    end do
+    close(file_unit)
+    call require(found_opset, 'ONNX export did not declare opset 28')
+  end block
+
   network_imported = read_onnx('test_model.json', verbose=0)
   call compile_standard_network(network_imported)
 
