@@ -382,8 +382,9 @@ contains
 
     this%input_rank = 2
     if(allocated(this%input_shape))then
-       if(size(this%input_shape) .ne. 2 .or. &
-            any(this%input_shape .ne. input_shape))then
+       if(size(this%input_shape) .ne. 2)then
+          deallocate(this%input_shape)
+       else if(any(this%input_shape .ne. input_shape))then
           deallocate(this%input_shape)
        end if
     end if
