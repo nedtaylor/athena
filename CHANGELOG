@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added thread handling
 - Added layer-specific booleans defining whether a layer is writeable via in athena format or ONNX format
 - Added batchnorm0d_layer_type, which handles rank-0 channel data (still possible using batchnorm1d_layer_type, but this is more efficient)
+- Added attention layer
+- Added mixture of experts router and combine layers
+- Added graph data support for inverse design
 
 ### Fixed
 - Fixed layer constructors so an omitted USE_BIAS and VERBOSE arguments no longer inherits a previous explicit value
@@ -33,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Improved user API to make memory management for PINNs more explicit and reduce the risk of memory leaks
 - Refactored forward and backward passes, achieving over 4.2x speedup for mnist and pinn_burgers examples on a single thread
 - athena_network_sub.f90 has been split into multiple submodules for better organisation and maintainability
+- Updated ONNX opset support to version 28
 
 ### Removed
 - Removed `key_dim`, `W_Q`, `W_K`, `W_V`, and the separate bypass from orthogonal attention
