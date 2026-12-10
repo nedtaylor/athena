@@ -309,8 +309,13 @@ contains
             .not.file_contains(trim(onnx_file), '"Unknown"'), &
             trim(label)//" ONNX export contains Unknown", success)
 
+#ifdef __INTEL_LLVM_COMPILER
+       call read_onnx_into(onnx_restored, trim(onnx_file), &
+            status=status, errmsg=errmsg)
+#else
        onnx_restored = read_onnx( &
             trim(onnx_file), status=status, errmsg=errmsg)
+#endif
        call require_status( &
             status, ATHENA_ONNX_OK, trim(label)//" ONNX read", success)
        if(status .eq. ATHENA_ONNX_OK)then
