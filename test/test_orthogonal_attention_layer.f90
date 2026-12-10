@@ -12,6 +12,8 @@ program test_orthogonal_attention_layer
   use coreutils, only: real32
   implicit none
 
+#include "ifx_compat.h"
+
   class(base_layer_type), allocatable :: layer1, layer2, layer3
   class(base_layer_type), allocatable :: read_layer
   integer :: unit
@@ -83,7 +85,7 @@ program test_orthogonal_attention_layer
      end if
      ! Check phi basis is allocated
      block
-       type(array_type) :: phi
+       type(array_type) IFX_TEST_SAVE :: phi
        phi = layer1%get_bases()
        if(.not.phi%allocated)then
           success = .false.
@@ -107,7 +109,7 @@ program test_orthogonal_attention_layer
        integer :: n, k, i, j
        real(real32), allocatable :: Q(:,:), QtQ(:,:)
        real(real32) :: metric, val
-       type(array_type) :: phi
+       type(array_type) IFX_TEST_SAVE :: phi
 
        n = layer1%num_inputs
        k = layer1%num_basis
@@ -188,7 +190,7 @@ program test_orthogonal_attention_layer
        use_bias=.true., activation="none")
 
   block
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     call inp(1,1)%allocate([6, 1], source=1.0_real32)
     call layer1%forward(inp)
     if(any(layer1%output(1,1)%shape .ne. [4]))then
@@ -208,7 +210,7 @@ program test_orthogonal_attention_layer
        use_bias=.true., activation="relu")
 
   block
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     call inp(1,1)%allocate([6, 2], source=0.5_real32)
     call layer1%forward(inp)
     if(any(layer1%output(1,1)%shape .ne. [4]))then
@@ -226,7 +228,7 @@ program test_orthogonal_attention_layer
 
   block
     type(orthogonal_attention_layer_type) :: attn
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     real(real32) :: ln2, sp1, spm1
     real(real32) :: expected(2,2)
 
@@ -248,9 +250,12 @@ program test_orthogonal_attention_layer
     ! mu = 0 -> g = log(2); c~ = u + log(2)*u
     call attn%forward(inp)
     ln2 = log(2.0_real32)
-    if(maxval(abs(attn%output(1,1)%val(:,1) - &
-         [1.0_real32 + ln2, 2.0_real32 + 2.0_real32*ln2])) .ge. &
-         1.e-5_real32)then
+    if( &
+         maxval(abs( &
+              attn%output(1,1)%val(:,1) - &
+              [1.0_real32 + ln2, 2.0_real32 + 2.0_real32*ln2] &
+         )) .ge. 1.e-5_real32 &
+    )then
        success = .false.
        write(0,*) 'per-mode gain (mu=0) produced wrong output'
        write(0,*) 'expected [1+ln2, 2+2ln2], got ', &
@@ -262,9 +267,12 @@ program test_orthogonal_attention_layer
     call attn%forward(inp)
     sp1 = log(1.0_real32 + exp(1.0_real32))
     spm1 = log(1.0_real32 + exp(-1.0_real32))
-    if(maxval(abs(attn%output(1,1)%val(:,1) - &
-         [1.0_real32 + sp1, 2.0_real32 + 2.0_real32*spm1])) .ge. &
-         1.e-5_real32)then
+    if( &
+         maxval(abs( &
+              attn%output(1,1)%val(:,1) - &
+              [1.0_real32 + sp1, 2.0_real32 + 2.0_real32*spm1] &
+         )) .ge. 1.e-5_real32 &
+    )then
        success = .false.
        write(0,*) 'per-mode gain (mu=[1,-1]) produced wrong output'
        write(0,*) 'expected [1+softplus(1), 2+2*softplus(-1)], got ', &
@@ -301,7 +309,7 @@ program test_orthogonal_attention_layer
   write(*,*) "Test 6c: softplus stability..."
 
   block
-    type(array_type) :: x
+    type(array_type) IFX_TEST_SAVE :: x
     type(array_type), pointer :: y
 
     call x%allocate([3, 1])
@@ -336,7 +344,7 @@ program test_orthogonal_attention_layer
 
   block
     type(orthogonal_attention_layer_type) :: orig
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     real(real32), allocatable :: out_orig(:,:), out_read(:,:)
     integer :: ip
 
@@ -436,7 +444,7 @@ contains
     implicit none
     logical, intent(inout) :: success
     type(orthogonal_attention_layer_type) :: layer
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss
     integer, parameter :: n_in = 3, n_out = 2, k = 2, batch = 2
     real(real32), allocatable :: x0(:,:), ana_x(:,:), p0(:,:), pa(:,:)
@@ -482,7 +490,7 @@ contains
     ana_x = xin(1,1)%grad%val
 
     np = [ size(layer%params(1)%val), size(layer%params(2)%val), &
-           size(layer%params(3)%val), size(layer%params(4)%val) ]
+         size(layer%params(3)%val), size(layer%params(4)%val) ]
     allocate(p0(maxval(np),4), pa(maxval(np),4))
     p0 = 0.0_real32
     pa = 0.0_real32

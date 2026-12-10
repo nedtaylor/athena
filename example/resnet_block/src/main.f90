@@ -4,6 +4,8 @@ program resnet_block_example
   use resnet_block_module
   implicit none
 
+#include "../../test/ifx_compat.h"
+
   type(network_type) :: net_simple, net_deep
 
   print *, "========================================="
@@ -20,7 +22,7 @@ contains
     type(cce_loss_type) :: loss_method
     class(base_layer_type), allocatable :: block_layer
     integer :: layer_id
-    type(array_type) :: input_data(1,1)
+    type(array_type) IFX_TEST_SAVE :: input_data(1,1)
     type(array_type), pointer :: output_data(:,:), loss
 
     ! Image dimensions: 28x28 grayscale images

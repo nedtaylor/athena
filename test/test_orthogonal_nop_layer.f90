@@ -9,6 +9,8 @@ program test_orthogonal_nop_block
   use coreutils, only: real32
   implicit none
 
+#include "ifx_compat.h"
+
   class(base_layer_type), allocatable :: layer1, layer2, layer3
   class(base_layer_type), allocatable :: read_layer
   integer :: unit
@@ -79,7 +81,7 @@ program test_orthogonal_nop_block
      end if
      ! Check basis is allocated
      block
-       type(array_type) :: phi
+       type(array_type) IFX_TEST_SAVE :: phi
        phi = layer1%get_bases()
        if(.not.phi%allocated)then
           success = .false.
@@ -183,7 +185,7 @@ program test_orthogonal_nop_block
        use_bias=.true., activation="none")
 
   block
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     call inp(1,1)%allocate([6, 1], source=1.0_real32)
     call layer1%forward(inp)
     if(any(layer1%output(1,1)%shape .ne. [4]))then
@@ -203,7 +205,7 @@ program test_orthogonal_nop_block
        use_bias=.true., activation="relu")
 
   block
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     call inp(1,1)%allocate([6, 2], source=0.5_real32)
     call layer1%forward(inp)
     if(any(layer1%output(1,1)%shape .ne. [4]))then
@@ -223,7 +225,7 @@ program test_orthogonal_nop_block
        use_bias=.true., activation="none")
 
   block
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     real(real32) :: loss_val
 
     call inp(1,1)%allocate([4, 1], source=1.0_real32)
@@ -321,7 +323,7 @@ program test_orthogonal_nop_block
   write(*,*) "Test 10: forward reference..."
   block
     type(orthogonal_nop_block_type) :: layer
-    type(array_type) :: inp(1,1), phi
+    type(array_type) IFX_TEST_SAVE :: inp(1,1), phi
     integer, parameter :: n_in = 6, n_out = 4, k = 3, batch = 2
     real(real32) :: phi_val(n_in,k), R(k,k), W(n_out,n_in), b(n_out)
     real(real32) :: u(n_in,batch), ref(n_out,batch)
@@ -360,7 +362,7 @@ program test_orthogonal_nop_block
   write(*,*) "Test 11: batch consistency..."
   block
     type(orthogonal_nop_block_type) :: layer
-    type(array_type) :: inp(1,1), col(1,1)
+    type(array_type) IFX_TEST_SAVE :: inp(1,1), col(1,1)
     integer, parameter :: n_in = 6, n_out = 4, k = 3, batch = 2
     real(real32), allocatable :: batch_out(:,:)
     integer :: s
@@ -412,7 +414,7 @@ program test_orthogonal_nop_block
   write(*,*) "Test 14: repeated init..."
   block
     type(orthogonal_nop_block_type) :: layer
-    type(array_type) :: inp(1,1)
+    type(array_type) IFX_TEST_SAVE :: inp(1,1)
     integer, parameter :: n_in = 6, n_out = 4, k = 3
     integer :: expected
 
@@ -458,7 +460,7 @@ program test_orthogonal_nop_block
   block
     type(orthogonal_nop_block_type) :: layer
     class(base_layer_type), allocatable :: rl
-    type(array_type) :: inp(1,1)
+    type(array_type) IFX_TEST_SAVE :: inp(1,1)
     integer, parameter :: n_in = 40, n_out = 16, k = 8
     logical :: ok
 
@@ -519,7 +521,7 @@ program test_orthogonal_nop_block
   write(*,*) "Test 16: missing WEIGHTS card..."
   block
     class(base_layer_type), allocatable :: rl
-    type(array_type) :: inp(1,1)
+    type(array_type) IFX_TEST_SAVE :: inp(1,1)
     logical :: ok
 
     open(newunit=unit, file='test_orthogonal_nop_block_noweights.txt', &
@@ -583,7 +585,7 @@ contains
     implicit none
     logical, intent(inout) :: success
     type(orthogonal_nop_block_type) :: layer
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss
     integer, parameter :: n_in = 6, n_out = 4, k = 3, batch = 2
     real(real32), allocatable :: x0(:,:), ana_x(:,:), p0(:,:), pa(:,:)
@@ -629,7 +631,7 @@ contains
     ana_x = xin(1,1)%grad%val
 
     np = [ size(layer%params(1)%val), size(layer%params(2)%val), &
-           size(layer%params(3)%val), size(layer%params(4)%val) ]
+         size(layer%params(3)%val), size(layer%params(4)%val) ]
     allocate(p0(maxval(np),4), pa(maxval(np),4))
     p0 = 0.0_real32
     pa = 0.0_real32
@@ -691,7 +693,7 @@ contains
     implicit none
     logical, intent(inout) :: success
     type(orthogonal_nop_block_type) :: layer
-    type(array_type) :: xin(1,1), xcol(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xcol(1,1)
     type(array_type), pointer :: loss
     integer, parameter :: n_in = 6, n_out = 4, k = 3, batch = 2
     real(real32), allocatable :: batch_grad(:,:), acc(:,:)
@@ -714,7 +716,7 @@ contains
     layer%params(4)%val = (layer%params(4)%val - 0.5_real32) * 0.1_real32
 
     np = [ size(layer%params(1)%val), size(layer%params(2)%val), &
-           size(layer%params(3)%val), size(layer%params(4)%val) ]
+         size(layer%params(3)%val), size(layer%params(4)%val) ]
 
     call xin(1,1)%allocate(array_shape=[n_in,batch])
     xin(1,1)%is_temporary = .false.

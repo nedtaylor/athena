@@ -13,6 +13,8 @@ program test_block_layer
   use diffstruc, only: array_type, sum, squared
   implicit none
 
+#include "ifx_compat.h"
+
   class(base_layer_type), allocatable :: read_layer
   logical :: success = .true.
   real(real32), parameter :: tol = 1.E-6_real32
@@ -42,7 +44,7 @@ contains
   subroutine test_constructor_shapes(success)
     logical, intent(inout) :: success
     type(block_layer_type) :: blk
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     real(real32), allocatable :: params(:), zero_params(:), before(:), after(:)
 
     blk = block_layer_type( &
@@ -124,7 +126,7 @@ contains
   subroutine test_actv_first(success)
     logical, intent(inout) :: success
     type(block_layer_type) :: blk
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
 
     blk = block_layer_type( &
          layers = [ &
@@ -183,7 +185,7 @@ contains
   subroutine test_forward_chain(success)
     logical, intent(inout) :: success
     type(block_layer_type) :: blk
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     real(real32), allocatable :: block_out(:,:), layer_out(:,:)
 
     blk = block_layer_type( &
@@ -260,7 +262,7 @@ contains
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     logical, intent(inout) :: success
     type(block_layer_type) :: blk
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss
 
     blk = block_layer_type( &
@@ -316,7 +318,7 @@ contains
   subroutine test_input_gradients(success)
     logical, intent(inout) :: success
     type(block_layer_type) :: blk
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss
     real(real32), allocatable :: x0(:,:), ana_x(:,:), grads(:)
     real(real32) :: eps, num
@@ -410,7 +412,7 @@ contains
   subroutine test_repeated_forward_actv(success)
     logical, intent(inout) :: success
     type(block_layer_type) :: blk
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss
     integer :: iter
 
@@ -463,7 +465,7 @@ contains
   subroutine test_inference(success)
     logical, intent(inout) :: success
     type(block_layer_type) :: blk
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     integer :: i
 
     blk = block_layer_type( &
@@ -498,7 +500,7 @@ contains
     logical, intent(inout) :: success
     type(block_layer_type) :: blk
     type(block_layer_type), allocatable :: direct_block
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     real(real32), allocatable :: p_orig(:), p_read(:)
     real(real32), allocatable :: out_orig(:,:), out_read(:,:)
     integer :: unit, l

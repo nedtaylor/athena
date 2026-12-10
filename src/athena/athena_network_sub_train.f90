@@ -357,8 +357,16 @@ contains
              do i = 1, size(this%expected_array, 1)
                 do j = 1, size(this%expected_array, 2)
                    call saved_expected_array(i,j)%allocate( &
-                        source=this%expected_array(i,j) &
+                        array_shape=[this%expected_array(i,j)%shape, &
+                                     size(this%expected_array(i,j)%val, 2)] &
                    )
+                   saved_expected_array(i,j)%val = this%expected_array(i,j)%val
+                   saved_expected_array(i,j)%is_sample_dependent = &
+                        this%expected_array(i,j)%is_sample_dependent
+                   call saved_expected_array(i,j)%set_requires_grad( &
+                        this%expected_array(i,j)%requires_grad)
+                   saved_expected_array(i,j)%is_temporary = &
+                        this%expected_array(i,j)%is_temporary
                    call this%expected_array(i,j)%deallocate(recycle=.true.)
                 end do
              end do
@@ -441,8 +449,16 @@ contains
              do i = 1, size(saved_expected_array, 1)
                 do j = 1, size(saved_expected_array, 2)
                    call this%expected_array(i,j)%allocate( &
-                        source=saved_expected_array(i,j) &
+                        array_shape=[saved_expected_array(i,j)%shape, &
+                                     size(saved_expected_array(i,j)%val, 2)] &
                    )
+                   this%expected_array(i,j)%val = saved_expected_array(i,j)%val
+                   this%expected_array(i,j)%is_sample_dependent = &
+                        saved_expected_array(i,j)%is_sample_dependent
+                   call this%expected_array(i,j)%set_requires_grad( &
+                        saved_expected_array(i,j)%requires_grad)
+                   this%expected_array(i,j)%is_temporary = &
+                        saved_expected_array(i,j)%is_temporary
                    call saved_expected_array(i,j)%deallocate()
                 end do
              end do

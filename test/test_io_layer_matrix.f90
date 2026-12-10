@@ -36,7 +36,7 @@ program test_io_layer_matrix
         write(0,*) 'test_io_layer_matrix failed one or more tests'
         stop 1
      end if
-     return
+     stop 0
   end if
 
   call get_command_argument(1, arg)

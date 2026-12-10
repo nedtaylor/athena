@@ -39,6 +39,8 @@ program resnet_example
   use athena
   implicit none
 
+#include "../../test/ifx_compat.h"
+
   type(network_type) :: net_simple, net_deep
 
   print *, "========================================="
@@ -60,7 +62,7 @@ contains
     type(adam_optimiser_type) :: optimiser
     type(cce_loss_type) :: loss
     integer :: layer_id
-    type(array_type) :: input_data(1,1)
+    type(array_type) IFX_TEST_SAVE :: input_data(1,1)
     type(array_type), pointer :: output_data(:,:)
 
     ! Image dimensions: 28x28 grayscale images

@@ -24,6 +24,8 @@ program test_fused_operations
   use diffstruc, only: array_type, sum, squared, max, operator(*)
   implicit none
 
+#include "ifx_compat.h"
+
   character(len=16) :: mode
   logical :: success
 
@@ -117,7 +119,7 @@ contains
     logical, intent(inout) :: success
 
     type(full_layer_type) :: layer, ref_layer
-    type(array_type) :: xin(1,1), xref(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xref(1,1)
     type(array_type), pointer :: ref_out => null(), loss => null()
     real(real32), allocatable :: y_fused(:,:), y_ref(:,:)
     real(real32), allocatable :: gx_fused(:,:), gx_ref(:,:)
@@ -241,7 +243,7 @@ contains
 
     integer, parameter :: width = 7, height = 6, channels = 2
     type(conv2d_layer_type) :: layer, ref_layer
-    type(array_type) :: xin(1,1), xref(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xref(1,1)
     type(array_type), pointer :: ref_out => null(), loss => null()
     real(real32), allocatable :: y_fused(:,:), y_ref(:,:)
     real(real32), allocatable :: gx_fused(:,:), gx_ref(:,:)
@@ -338,7 +340,7 @@ contains
 
     integer, parameter :: in_dim = 5, out_dim = 4, batch = 3
     type(full_layer_type) :: layer
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss => null()
     real(real32), allocatable :: y(:,:), expected(:,:), dv(:,:), g(:,:)
     real(real32) :: dot
@@ -411,7 +413,7 @@ contains
 
     integer, parameter :: in_dim = 2, hid_dim = 4, out_dim = 1, batch = 2
     type(full_layer_type) :: hid, out
-    type(array_type) :: x(1,1), u
+    type(array_type) IFX_TEST_SAVE :: x(1,1), u
     type(array_type), pointer :: ux => null(), uxx => null()
     real(real32), dimension(in_dim) :: direction
     real(real32), dimension(1,1) :: reference
@@ -544,7 +546,7 @@ contains
 
     integer, parameter :: in_dim = 3, out_dim = 2, batch = 1
     type(full_layer_type) :: no_bias_layer, default_layer
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
 
     no_bias_layer = full_layer_type( &
          num_inputs = in_dim, num_outputs = out_dim, &
@@ -606,7 +608,7 @@ contains
 
     integer, parameter :: in_dim = 4, out_dim = 3, batch = 2
     type(full_layer_type) :: layer
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss => null()
     real(real32), allocatable :: x0(:,:), w0(:), b0(:)
     real(real32), allocatable :: ax(:,:), aw(:), ab(:)
@@ -698,7 +700,7 @@ contains
 
     integer, parameter :: width = 4, height = 4, channels = 2, batch = 2
     type(conv2d_layer_type) :: layer
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss => null()
     real(real32), allocatable :: x0(:,:), w0(:), b0(:)
     real(real32), allocatable :: ax(:,:), aw(:), ab(:)
@@ -862,7 +864,7 @@ contains
 
     integer, parameter :: in_dim = 4, out_dim = 3, batch = 2
     type(full_layer_type) :: layer, ref_layer
-    type(array_type) :: xin(1,1), xref(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xref(1,1)
     type(array_type), pointer :: ref_out => null(), loss => null()
     real(real32), allocatable :: y_fused(:,:), y_ref(:,:)
     real(real32), allocatable :: gx_fused(:,:), gx_ref(:,:)
@@ -929,7 +931,7 @@ contains
 
     integer, parameter :: in_dim = 4, out_dim = 3, batch = 2
     type(full_layer_type) :: layer, ref_layer
-    type(array_type) :: xin(1,1), xref(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xref(1,1)
     type(array_type), pointer :: ref_out => null(), loss => null()
     real(real32), allocatable :: y_fused(:,:), y_ref(:,:)
     real(real32), allocatable :: gx_fused(:,:), gx_ref(:,:)
@@ -993,7 +995,7 @@ contains
 
     integer, parameter :: in_dim = 4, out_dim = 3, batch = 2
     type(full_layer_type) :: layer, ref_layer
-    type(array_type) :: xin(1,1), xref(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xref(1,1)
     type(array_type), pointer :: ref_out => null(), loss => null()
     real(real32), allocatable :: y_fused(:,:), y_ref(:,:)
     real(real32), allocatable :: gx_fused(:,:), gx_ref(:,:)
@@ -1056,7 +1058,7 @@ contains
 
     integer, parameter :: in_dim = 4, out_dim = 3, batch = 2
     type(full_layer_type) :: layer, ref_layer
-    type(array_type) :: xin(1,1), xref(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xref(1,1)
     type(array_type), pointer :: ref_out => null(), loss => null()
     real(real32), allocatable :: y_fused(:,:), y_ref(:,:)
     real(real32), allocatable :: gx_fused(:,:), gx_ref(:,:)
@@ -1133,7 +1135,7 @@ contains
 
     integer, parameter :: in_dim = 2, out_dim = 2, batch = 1
     type(full_layer_type) :: layer, ref_layer
-    type(array_type) :: xin(1,1), xref(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xref(1,1)
     type(array_type), pointer :: ref_out => null(), loss => null()
     real(real32), allocatable :: gx_fused(:,:), gx_ref(:,:)
 
@@ -1194,7 +1196,7 @@ contains
 
     integer, parameter :: in_dim = 1, out_dim = 5, batch = 3
     type(full_layer_type) :: layer
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     real(real32) :: value
     integer :: i, s
 
@@ -1277,7 +1279,7 @@ contains
 
     integer, parameter :: in_dim = 5, out_dim = 4, batch = 3
     type(full_layer_type) :: layer, ref_layer
-    type(array_type) :: xin(1,1), xref(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), xref(1,1)
     type(array_type), pointer :: ref_out => null(), loss => null()
     class(base_actv_type), allocatable :: ref_actv
     real(real32), allocatable :: y_fused(:,:), y_ref(:,:)
@@ -1438,7 +1440,7 @@ contains
 
     type(full_layer_type) :: full
     type(conv2d_layer_type) :: conv
-    type(array_type) :: xd(1,1), xd2(1,1), xc(1,1)
+    type(array_type) IFX_TEST_SAVE :: xd(1,1), xd2(1,1), xc(1,1)
     integer, parameter :: batch_d = 64, batch_c = 32
 
     call xd(1,1)%allocate(array_shape=[784, batch_d])
@@ -1726,7 +1728,7 @@ contains
 
     logical, intent(inout) :: success
 
-    type(array_type) :: input, bias
+    type(array_type) IFX_TEST_SAVE :: input, bias
     type(array_type), pointer :: output
 
     call input%allocate([2, 2])

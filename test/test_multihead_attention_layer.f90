@@ -3,6 +3,7 @@ program test_multihead_attention_layer
   use coreutils, only: real32
   use athena, only: &
        multihead_attention_layer_type, read_multihead_attention_layer, &
+       orthogonal_nop_block_type, &
        base_layer_type, network_type, input_layer_type, &
        sgd_optimiser_type, write_onnx, ATHENA_ONNX_OK
   use athena__container_layer, only: &
@@ -11,6 +12,8 @@ program test_multihead_attention_layer
   use diffstruc, only: diff_sum => sum
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
+
+#include "ifx_compat.h"
 
   logical :: success = .true.
   integer :: unit
@@ -82,69 +85,77 @@ program test_multihead_attention_layer
 !-------------------------------------------------------------------------------
   write(*,*) "Test 1: layer construction..."
   block
-    type(multihead_attention_layer_type) :: layer
+    class(base_layer_type), allocatable :: layer
+    integer :: init_shape(2)
 
     layer = multihead_attention_layer_type(num_outputs=4, num_heads=2)
-    call layer%init(input_shape=[3,2])
+    init_shape = [3,2]
+    call layer%init(input_shape=init_shape)
 
-    if(trim(layer%name) .ne. 'attention')then
-       success = .false.
-       write(0,*) 'attention layer has wrong name: '//trim(layer%name)
-    end if
-    if(trim(layer%type) .ne. 'attn')then
-       success = .false.
-       write(0,*) 'attention layer has wrong type'
-    end if
-    if(layer%num_inputs .ne. 3 .or. layer%num_outputs .ne. 4)then
-       success = .false.
-       write(0,*) 'attention layer has wrong dimensions'
-    end if
-    if(layer%num_heads .ne. 2 .or. layer%head_dim .ne. 2)then
-       success = .false.
-       write(0,*) 'attention layer has wrong head geometry'
-    end if
-    if(layer%causal .or. .not.layer%use_bias)then
-       success = .false.
-       write(0,*) 'attention layer has wrong default flags'
-    end if
-    if(any(layer%input_shape .ne. [3,2]))then
-       success = .false.
-       write(0,*) 'attention layer has wrong input_shape'
-    end if
-    if(any(layer%output_shape .ne. [4,2]))then
-       success = .false.
-       write(0,*) 'attention layer has wrong output_shape'
-    end if
-    if(layer%input_rank .ne. 2 .or. layer%output_rank .ne. 2)then
-       success = .false.
-       write(0,*) 'attention layer has wrong ranks'
-    end if
-    if(layer%num_params .ne. 3*4*3 + 3*4 + 4*4 + 4)then
-       success = .false.
-       write(0,'("attention layer has wrong num_params: ",I0)') &
-            layer%num_params
-    end if
-    if(size(layer%params) .ne. 4)then
-       success = .false.
-       write(0,*) 'attention layer has wrong number of params'
-    else
-       if(any(layer%params(1)%shape .ne. [12,3]))then
+    select type(al => layer)
+    type is(multihead_attention_layer_type)
+       if(trim(al%name) .ne. 'attention')then
           success = .false.
-          write(0,*) 'attention QKV weight shape is wrong'
+          write(0,*) 'attention layer has wrong name: '//trim(al%name)
        end if
-       if(any(layer%params(2)%shape .ne. [12]))then
+       if(trim(al%type) .ne. 'attn')then
           success = .false.
-          write(0,*) 'attention QKV bias shape is wrong'
+          write(0,*) 'attention layer has wrong type'
        end if
-       if(any(layer%params(3)%shape .ne. [4,4]))then
+       if(al%num_inputs .ne. 3 .or. al%num_outputs .ne. 4)then
           success = .false.
-          write(0,*) 'attention output weight shape is wrong'
+          write(0,*) 'attention layer has wrong dimensions'
        end if
-       if(any(layer%params(4)%shape .ne. [4]))then
+       if(al%num_heads .ne. 2 .or. al%head_dim .ne. 2)then
           success = .false.
-          write(0,*) 'attention output bias shape is wrong'
+          write(0,*) 'attention layer has wrong head geometry'
        end if
-    end if
+       if(al%causal .or. .not.al%use_bias)then
+          success = .false.
+          write(0,*) 'attention layer has wrong default flags'
+       end if
+       if(any(al%input_shape .ne. [3,2]))then
+          success = .false.
+          write(0,*) 'attention layer has wrong input_shape'
+       end if
+       if(any(al%output_shape .ne. [4,2]))then
+          success = .false.
+          write(0,*) 'attention layer has wrong output_shape'
+       end if
+       if(al%input_rank .ne. 2 .or. al%output_rank .ne. 2)then
+          success = .false.
+          write(0,*) 'attention layer has wrong ranks'
+       end if
+       if(al%num_params .ne. 3*4*3 + 3*4 + 4*4 + 4)then
+          success = .false.
+          write(0,'("attention layer has wrong num_params: ",I0)') &
+               al%num_params
+       end if
+       if(size(al%params) .ne. 4)then
+          success = .false.
+          write(0,*) 'attention layer has wrong number of params'
+       else
+          if(any(al%params(1)%shape .ne. [12,3]))then
+             success = .false.
+             write(0,*) 'attention QKV weight shape is wrong'
+          end if
+          if(any(al%params(2)%shape .ne. [12]))then
+             success = .false.
+             write(0,*) 'attention QKV bias shape is wrong'
+          end if
+          if(any(al%params(3)%shape .ne. [4,4]))then
+             success = .false.
+             write(0,*) 'attention output weight shape is wrong'
+          end if
+          if(any(al%params(4)%shape .ne. [4]))then
+             success = .false.
+             write(0,*) 'attention output bias shape is wrong'
+          end if
+       end if
+    class default
+       success = .false.
+       write(0,*) 'attention layer has wrong dynamic type'
+    end select
   end block
 
 
@@ -154,7 +165,7 @@ program test_multihead_attention_layer
   write(*,*) "Test 2: deterministic forward..."
   block
     type(multihead_attention_layer_type) :: layer
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     real(real32) :: wqkv(6,2), wo(2,2), a, w1, w2, expected(2,2)
 
     layer = multihead_attention_layer_type( &
@@ -205,7 +216,7 @@ program test_multihead_attention_layer
   write(*,*) "Test 3: causal mask..."
   block
     type(multihead_attention_layer_type) :: causal_layer, dense_layer
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     real(real32) :: wqkv(6,2), wo(2,2), first_before(2), first_after(2)
     real(real32) :: dense_first(2)
 
@@ -273,7 +284,7 @@ program test_multihead_attention_layer
   write(*,*) "Test 4: batch consistency..."
   block
     type(multihead_attention_layer_type) :: layer
-    type(array_type), target :: grid(1,2), single(1,1)
+    type(array_type) IFX_TEST_SAVE, target :: grid(1,2), single(1,1)
     real(real32), allocatable :: out_a(:,:), out_b(:,:), out_single(:,:)
     integer :: i, s
 
@@ -327,7 +338,7 @@ program test_multihead_attention_layer
   write(*,*) "Test 5: text I/O..."
   block
     type(multihead_attention_layer_type) :: orig
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
     real(real32), allocatable :: out_orig(:,:), out_read(:,:)
     integer :: ip
 
@@ -672,7 +683,7 @@ contains
     logical, intent(inout) :: success
     character(*), intent(in) :: tag
 
-    type(array_type), dimension(1,1) :: xin
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: xin
     type(array_type), pointer :: loss
     real(real32), allocatable :: x0(:,:), ana_x(:,:), p0(:,:), pa(:,:)
     integer :: np(4), ip, i, s, fails

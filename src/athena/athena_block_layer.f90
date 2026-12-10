@@ -1061,7 +1061,9 @@ contains
        return
     end if
     if(allocated(this%input_shape)) deallocate(this%input_shape)
-    allocate(this%input_shape, source=this%layers(1)%layer%input_shape)
+    itmp1 = size(this%layers(1)%layer%input_shape)
+    allocate(this%input_shape(itmp1))
+    this%input_shape = this%layers(1)%layer%input_shape
     this%input_rank = size(this%input_shape)
 
     if(.not.allocated(this%layers(n)%layer%output_shape))then
@@ -1069,7 +1071,9 @@ contains
        return
     end if
     if(allocated(this%output_shape)) deallocate(this%output_shape)
-    allocate(this%output_shape, source=this%layers(n)%layer%output_shape)
+    itmp1 = size(this%layers(n)%layer%output_shape)
+    allocate(this%output_shape(itmp1))
+    this%output_shape = this%layers(n)%layer%output_shape
     this%output_rank = size(this%output_shape)
 
     this%num_params = this%get_num_params()

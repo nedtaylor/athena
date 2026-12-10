@@ -189,11 +189,11 @@ contains
 
     select case(dim)
     case(1)
-       allocate(layer, source=conv1d_layer_type())
+       allocate(conv1d_layer_type :: layer)
     case(2)
-       allocate(layer, source=conv2d_layer_type())
+       allocate(conv2d_layer_type :: layer)
     case(3)
-       allocate(layer, source=conv3d_layer_type())
+       allocate(conv3d_layer_type :: layer)
     case default
        call stop_program("create_from_onnx_conv_layer: " // &
             "unsupported convolution dimension")

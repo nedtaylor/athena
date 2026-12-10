@@ -1459,6 +1459,10 @@ contains
     ! Local variables
     class(container_layer_type), pointer :: current_container(:)
     !! Pointer to the current container layer during traversal
+#ifdef __INTEL_LLVM_COMPILER
+    class(block_layer_type), pointer :: block_ptr
+    !! Pointer to the current block layer during traversal
+#endif
     integer :: depth, idx
     !! Depth and index for traversal
     integer :: i
@@ -1487,7 +1491,12 @@ contains
           ! Intermediate - should be a block layer
           select type(current => current_container(idx)%layer)
           class is(block_layer_type)
+#ifdef __INTEL_LLVM_COMPILER
+             block_ptr => current
+             current_container => block_ptr%layers
+#else
              current_container => current%layers
+#endif
           class default
              call stop_program("Expected block layer in path")
              return
@@ -1746,7 +1755,11 @@ contains
                 ! are released by discard_forward_history, nullify_graph and
                 ! release_runtime_data (via reset or copy), so a record is never
                 ! overwritten while a live graph can still reference it.
+#ifdef __INTEL_LLVM_COMPILER
+                if(.not. associated(this%batch_input)) allocate(this%batch_input(0,1))
+#else
                 if(.not. allocated(this%batch_input)) allocate(this%batch_input(0,1))
+#endif
                 this%batch_input_next = this%batch_input_next + 1
                 if(this%batch_input_next.gt.size(this%batch_input,1))then
                    call grow_batch_input(this%batch_input, &
@@ -1895,6 +1908,30 @@ contains
 
   end function forward_eval_multi
 !-------------------------------------------------------------------------------
+#ifdef __INTEL_LLVM_COMPILER
+  subroutine grow_batch_input(records, needed)
+    !! Grow the batch input record list to hold at least `needed` entries.
+    implicit none
+    type(array_type), dimension(:,:), pointer, intent(inout) :: records
+    integer, intent(in) :: needed
+    type(array_type), dimension(:,:), pointer :: grown
+    integer :: n, old_n, k
+
+    old_n = 0
+    if(associated(records)) old_n = size(records,1)
+    n = max(needed, max(1, 2 * old_n))
+    allocate(grown(n,1))
+    if(old_n.gt.0)then
+       do k = 1, old_n
+          ! Element-wise copy: ifx 2026.2 miscompiles the equivalent array
+          ! section defined assignment for array_type handles.
+          grown(k,1) = records(k,1)
+       end do
+    end if
+    if(associated(records)) deallocate(records)
+    records => grown
+  end subroutine grow_batch_input
+#else
   subroutine grow_batch_input(records, needed)
     !! Grow the batch input record list to hold at least `needed` entries.
     implicit none
@@ -1910,6 +1947,7 @@ contains
     if(old_n.gt.0) grown(1:old_n,1) = records(1:old_n,1)
     call move_alloc(grown, records)
   end subroutine grow_batch_input
+#endif
 !###############################################################################
 
 
