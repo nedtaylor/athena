@@ -39,7 +39,7 @@ program resnet_example
   use athena
   implicit none
 
-#include "../../test/ifx_compat.h"
+#include "../../../test/ifx_compat.h"
 
   type(network_type) :: net_simple, net_deep
 

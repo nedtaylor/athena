@@ -4,7 +4,7 @@ program resnet_block_example
   use resnet_block_module
   implicit none
 
-#include "../../test/ifx_compat.h"
+#include "../../../test/ifx_compat.h"
 
   type(network_type) :: net_simple, net_deep
 
