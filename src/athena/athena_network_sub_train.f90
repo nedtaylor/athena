@@ -116,7 +116,7 @@ contains
     !! Loop index for validation
     real(real32) :: val_loss, val_accuracy, val_loss_sum, val_accuracy_sum
     !! Validation loss and accuracy
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     type(array_type), pointer :: saved_expected_array(:,:) => null()
     !! Saved training expected output (for restoring after validation)
 #else
@@ -346,7 +346,7 @@ contains
        val_str = ""
        if(use_validation)then
 
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
           ! Save training expected output. `ifx` crashes on the allocatable
           ! local declaration used with `move_alloc`, so keep an explicit
           ! pointer-backed copy here instead.
@@ -440,7 +440,7 @@ contains
              end do
              deallocate(this%expected_array)
           end if
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
           ! `ifx` does not support `move_alloc` in this context
           if(associated(saved_expected_array))then
              allocate(this%expected_array( &

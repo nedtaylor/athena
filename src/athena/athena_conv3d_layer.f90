@@ -55,7 +55,7 @@ module athena__conv3d_layer
      procedure, pass(this) :: build_from_onnx => build_from_onnx_conv3d
      !! Build 3D convolutional layer from ONNX node
 
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
      procedure, pass(this) :: reduce => reduce_conv3d
      !! Merge another 3D convolutional layer into this one
      procedure :: add_t_t => add_conv3d
@@ -127,7 +127,7 @@ contains
   end subroutine finalise_conv3d
 !###############################################################################
 
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
 !###############################################################################
   subroutine reduce_conv3d(this, input)
     !! Merge two 3D convolutional layers via parameter summation

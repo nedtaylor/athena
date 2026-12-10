@@ -164,7 +164,7 @@ program orthogonal_attention_heat
 
         call network%set_batch_size(1)
         call network%forward(inp)
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
         if(.not.allocated(network%expected_array))then
            allocate(network%expected_array(1,1))
         else
