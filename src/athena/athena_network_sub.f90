@@ -124,7 +124,10 @@ contains
        this%owns_params = .false.
     end if
 
-    this%name = source%name
+    if(allocated(this%name)) deallocate(this%name)
+    if(allocated(source%name)) then
+       allocate(this%name, source=source%name)
+    end if
     this%accuracy_val = source%accuracy_val
     this%loss_val = source%loss_val
     this%batch_size = source%batch_size
