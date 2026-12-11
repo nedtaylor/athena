@@ -148,9 +148,9 @@ contains
     !! Whether the parsed model contains ATHENA GNN metadata
 
 
-    !--------------------------------------------------------------------------
-    ! Initialise options and parser state
-    !--------------------------------------------------------------------------
+    !---------------------------------------------------------------------------
+    ! Initialise options
+    !---------------------------------------------------------------------------
     if(present(verbose))then
        verbose_ = verbose
     else
@@ -159,14 +159,9 @@ contains
     status_ = ATHENA_ONNX_OK
     errmsg_ = ''
 
-    call initialise_json_parser(parser)
-#ifdef __INTEL_LLVM_COMPILER
-    allocate(parsed)
-#endif
-
 
     !--------------------------------------------------------------------------
-    ! Read and dispatch JSON lines
+    ! Check file existence and open for reading
     !--------------------------------------------------------------------------
     open(newunit=unit, file=file, status='old', action='read', iostat=stat)
     if(stat .ne. 0)then
@@ -181,6 +176,19 @@ contains
        return
     end if
 
+
+    !---------------------------------------------------------------------------
+    ! Initialise the parser state
+    !---------------------------------------------------------------------------
+    call initialise_json_parser(parser)
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(parsed)
+#endif
+
+
+    !---------------------------------------------------------------------------
+    ! Read and dispatch JSON lines
+    !---------------------------------------------------------------------------
     do
        read(unit, '(A)', iostat=stat) line
        if(stat .ne. 0) exit
@@ -218,9 +226,9 @@ contains
     end if
 
 
-    !--------------------------------------------------------------------------
+    !---------------------------------------------------------------------------
     ! Build the ATHENA network from the parsed JSON records
-    !--------------------------------------------------------------------------
+    !---------------------------------------------------------------------------
     has_gnn = parsed%num_meta .gt. 0
 
     if(has_gnn)then
