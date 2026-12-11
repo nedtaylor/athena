@@ -90,7 +90,8 @@ The library has been developed and tested using the following compilers:
 - gfortran -- gcc 16.2.0
 - gfortran -- gcc 14.3.0
 - ifort -- Intel 2021.10.0.20230609
-- ifx -- IntelLLVM 2025.2.0
+- ifx -- IntelLLVM 2026.2.0
+- ifx -- IntelLLVM 2025.3.2
 - flang -- Flang 22.1.1
 - flang -- Flang 23.1.7
 

@@ -33,10 +33,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         build_type: [release, debug]
-        toolchain: [gcc-14, gcc-15, intel-2025.2.1]
+        toolchain: [gcc-14, gcc-15, intel-2026]
         exclude:
         - os: macos-latest
-          toolchain: intel-2025.2.1
+          toolchain: intel-2026
         include:
         - toolchain: gcc-14
           compiler: gcc
@@ -44,9 +44,9 @@ jobs:
         - toolchain: gcc-15
           compiler: gcc
           version: 15
-        - toolchain: intel-2025.2.1
+        - toolchain: intel-2026
           compiler: intel
-          version: '2025.2.1'
+          version: '2026'
     steps:
     - name: checkout repo
       uses: actions/checkout@v4
