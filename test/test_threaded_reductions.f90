@@ -80,10 +80,19 @@ contains
     type(array_context_type), intent(in) :: ctx
     real(real32), allocatable, intent(out) :: grad(:)
 
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: input, kernel
+#else
     type(array_type) :: input, kernel
+#endif
     type(array_type), pointer :: output
     real(real32), allocatable :: upstream(:,:)
+    integer, dimension(2) :: stride, dilation
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(input)
+    allocate(kernel)
+#endif
     input%ctx = ctx
     kernel%ctx = ctx
     call input%allocate(array_shape=[6, 5, 2, 64], &
@@ -94,12 +103,18 @@ contains
     call fill(kernel%val, 2)
     call input%set_requires_grad(.true.)
 
-    output => conv2d(input, kernel, [1, 1], [1, 1])
+    stride = [1, 1]
+    dilation = [1, 1]
+    output => conv2d(input, kernel, stride, dilation)
     allocate(upstream(size(output%val, 1), size(output%val, 2)))
     call fill(upstream, 3)
 
     allocate(grad(size(kernel%val, 1)))
     call output%get_partial_right_val_sum(upstream, grad)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(kernel)
+    deallocate(input)
+#endif
   end subroutine conv_kernel_case
 
   subroutine relu_case(ctx, dim, input_shape, nchan, with_mask, left, right)
@@ -110,10 +125,18 @@ contains
     logical, intent(in) :: with_mask
     real(real32), allocatable, intent(out) :: left(:), right(:)
 
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: input, bias
+#else
     type(array_type) :: input, bias
+#endif
     type(array_type), pointer :: output
     real(real32), allocatable :: upstream(:,:)
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(input)
+    allocate(bias)
+#endif
     input%ctx = ctx
     bias%ctx = ctx
     call input%allocate(array_shape=input_shape, sample_dependent=.true., &
@@ -134,6 +157,10 @@ contains
     allocate(left(size(input%val, 1)), right(nchan))
     call output%get_partial_left_val_sum(upstream, left)
     call output%get_partial_right_val_sum(upstream, right)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(bias)
+    deallocate(input)
+#endif
   end subroutine relu_case
 
   subroutine fused_softmax_case(ctx, dim, input_shape, nchan, left, right)
@@ -143,10 +170,18 @@ contains
     integer, intent(in) :: nchan
     real(real32), allocatable, intent(out) :: left(:), right(:)
 
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: input, bias
+#else
     type(array_type) :: input, bias
+#endif
     type(array_type), pointer :: output
     real(real32), allocatable :: upstream(:,:)
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(input)
+    allocate(bias)
+#endif
     input%ctx = ctx
     bias%ctx = ctx
     call input%allocate(array_shape=input_shape, sample_dependent=.true., &
@@ -165,6 +200,10 @@ contains
     allocate(left(size(input%val, 1)), right(nchan))
     call output%get_partial_left_val_sum(upstream, left)
     call output%get_partial_right_val_sum(upstream, right)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(bias)
+    deallocate(input)
+#endif
   end subroutine fused_softmax_case
 
   subroutine softmax_case(ctx, dim, input_shape, grad)
@@ -173,10 +212,17 @@ contains
     integer, dimension(:), intent(in) :: input_shape
     real(real32), allocatable, intent(out) :: grad(:)
 
+#ifdef __INTEL_LLVM_COMPILER
+    type(array_type), pointer :: input
+#else
     type(array_type) :: input
+#endif
     type(array_type), pointer :: output
     real(real32), allocatable :: upstream(:,:)
 
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(input)
+#endif
     input%ctx = ctx
     call input%allocate(array_shape=input_shape, sample_dependent=.true., &
          temporary=.false.)
@@ -193,6 +239,9 @@ contains
        allocate(grad(size(input%val, 1)))
     end if
     call output%get_partial_left_val_sum(upstream, grad)
+#ifdef __INTEL_LLVM_COMPILER
+    deallocate(input)
+#endif
   end subroutine softmax_case
 
   subroutine fill(values, salt)

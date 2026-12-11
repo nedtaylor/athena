@@ -108,14 +108,16 @@ submodule(athena__onnx) athena__onnx_read_submodule
 contains
 
 !###############################################################################
-  module function read_onnx(file, verbose, status, errmsg) result(network)
-    !! Import a network from ONNX JSON format.
+  module subroutine read_onnx_into(network, file, verbose, status, errmsg)
+    !! Import a network from ONNX JSON format into an existing network.
     !!
     !! The parser keeps section-specific state in small helper types so the
     !! main procedure only coordinates file I/O and dispatch.
     implicit none
 
     ! Arguments
+    type(network_type), intent(out) :: network
+    !! Resulting network instance
     character(*), intent(in) :: file
     !! File to import the network from
     integer, intent(in), optional :: verbose
@@ -124,9 +126,6 @@ contains
     !! Import status (ATHENA_ONNX_* constant)
     character(*), optional, intent(out) :: errmsg
     !! Import error message
-
-    type(network_type) :: network
-    !! Resulting network instance
 
     ! Local variables
     integer :: unit, stat, verbose_, status_
@@ -137,7 +136,11 @@ contains
     !! File input buffer sized for large base64-encoded initialisers
     character(:), allocatable :: trimmed
     !! Current input line with leading and trailing whitespace removed
+#ifdef __INTEL_LLVM_COMPILER
+    type(json_parse_result_type), allocatable :: parsed
+#else
     type(json_parse_result_type) :: parsed
+#endif
     !! Parsed ONNX records collected across all sections
     type(json_parser_state_type) :: parser
     !! Section-specific parser state
@@ -145,9 +148,9 @@ contains
     !! Whether the parsed model contains ATHENA GNN metadata
 
 
-    !--------------------------------------------------------------------------
-    ! Initialise options and parser state
-    !--------------------------------------------------------------------------
+    !---------------------------------------------------------------------------
+    ! Initialise options
+    !---------------------------------------------------------------------------
     if(present(verbose))then
        verbose_ = verbose
     else
@@ -156,11 +159,9 @@ contains
     status_ = ATHENA_ONNX_OK
     errmsg_ = ''
 
-    call initialise_json_parser(parser)
-
 
     !--------------------------------------------------------------------------
-    ! Read and dispatch JSON lines
+    ! Check file existence and open for reading
     !--------------------------------------------------------------------------
     open(newunit=unit, file=file, status='old', action='read', iostat=stat)
     if(stat .ne. 0)then
@@ -175,6 +176,19 @@ contains
        return
     end if
 
+
+    !---------------------------------------------------------------------------
+    ! Initialise the parser state
+    !---------------------------------------------------------------------------
+    call initialise_json_parser(parser)
+#ifdef __INTEL_LLVM_COMPILER
+    allocate(parsed)
+#endif
+
+
+    !---------------------------------------------------------------------------
+    ! Read and dispatch JSON lines
+    !---------------------------------------------------------------------------
     do
        read(unit, '(A)', iostat=stat) line
        if(stat .ne. 0) exit
@@ -212,9 +226,9 @@ contains
     end if
 
 
-    !--------------------------------------------------------------------------
+    !---------------------------------------------------------------------------
     ! Build the ATHENA network from the parsed JSON records
-    !--------------------------------------------------------------------------
+    !---------------------------------------------------------------------------
     has_gnn = parsed%num_meta .gt. 0
 
     if(has_gnn)then
@@ -239,6 +253,30 @@ contains
 
     if(present(status)) status = status_
     if(present(errmsg)) errmsg = trim(errmsg_)
+
+  end subroutine read_onnx_into
+!###############################################################################
+
+
+!###############################################################################
+  module function read_onnx(file, verbose, status, errmsg) result(network)
+    !! Import a network from ONNX JSON format.
+    implicit none
+
+    ! Arguments
+    character(*), intent(in) :: file
+    !! File to import the network from
+    integer, optional, intent(in) :: verbose
+    !! Verbosity level
+    integer, optional, intent(out) :: status
+    !! Import status (ATHENA_ONNX_* constant)
+    character(*), optional, intent(out) :: errmsg
+    !! Import error message
+
+    type(network_type) :: network
+    !! Resulting network instance
+
+    call read_onnx_into(network, file, verbose, status, errmsg)
 
   end function read_onnx
 !###############################################################################

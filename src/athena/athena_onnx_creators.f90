@@ -189,11 +189,11 @@ contains
 
     select case(dim)
     case(1)
-       allocate(layer, source=conv1d_layer_type())
+       allocate(conv1d_layer_type :: layer)
     case(2)
-       allocate(layer, source=conv2d_layer_type())
+       allocate(conv2d_layer_type :: layer)
     case(3)
-       allocate(layer, source=conv3d_layer_type())
+       allocate(conv3d_layer_type :: layer)
     case default
        call stop_program("create_from_onnx_conv_layer: " // &
             "unsupported convolution dimension")
@@ -591,6 +591,7 @@ contains
 
     block
       type(dynamic_lno_layer_type) :: lno_layer
+      integer, dimension(2) :: param_shape
 
       lno_layer = dynamic_lno_layer_type( &
            num_outputs = num_outputs, &
@@ -601,19 +602,23 @@ contains
       )
 
       ! Load params: (1) mu, (2) beta, (3) W, (4) b
+      param_shape = [num_modes, 1]
       call load_nop_param_from_inits( &
            lno_layer%params(1), nop_prefix, '_param1', &
-           inits, size(inits), [num_modes, 1])
+           inits, size(inits), param_shape)
+      param_shape = [num_modes, 1]
       call load_nop_param_from_inits( &
            lno_layer%params(2), nop_prefix, '_param2', &
-           inits, size(inits), [num_modes, 1])
+           inits, size(inits), param_shape)
+      param_shape = [num_outputs, num_inputs]
       call load_nop_param_from_inits( &
            lno_layer%params(3), nop_prefix, '_param3', &
-           inits, size(inits), [num_outputs, num_inputs])
+           inits, size(inits), param_shape)
       if(use_bias)then
+         param_shape = [num_outputs, 1]
          call load_nop_param_from_inits( &
               lno_layer%params(4), nop_prefix, '_param4', &
-              inits, size(inits), [num_outputs, 1])
+              inits, size(inits), param_shape)
       end if
 
       allocate(layer, source=lno_layer)
@@ -661,6 +666,7 @@ contains
 
     block
       type(fixed_lno_layer_type) :: lno_layer
+      integer, dimension(2) :: param_shape
 
       lno_layer = fixed_lno_layer_type( &
            num_outputs = num_outputs, &
@@ -671,16 +677,19 @@ contains
       )
 
       ! params: (1) R [modes x modes], (2) W [n_out x n_in], (3) b [n_out]
+      param_shape = [num_modes, num_modes]
       call load_nop_param_from_inits( &
            lno_layer%params(1), nop_prefix, '_param1', &
-           inits, size(inits), [num_modes, num_modes])
+           inits, size(inits), param_shape)
+      param_shape = [num_outputs, num_inputs]
       call load_nop_param_from_inits( &
            lno_layer%params(2), nop_prefix, '_param2', &
-           inits, size(inits), [num_outputs, num_inputs])
+           inits, size(inits), param_shape)
       if(use_bias)then
+         param_shape = [num_outputs, 1]
          call load_nop_param_from_inits( &
               lno_layer%params(3), nop_prefix, '_param3', &
-              inits, size(inits), [num_outputs, 1])
+              inits, size(inits), param_shape)
       end if
 
       allocate(layer, source=lno_layer)
@@ -728,6 +737,7 @@ contains
 
     block
       type(neural_operator_layer_type) :: nop_layer
+      integer, dimension(2) :: param_shape
 
       nop_layer = neural_operator_layer_type( &
            num_outputs = num_outputs, &
@@ -737,16 +747,19 @@ contains
       )
 
       ! params: (1) W [n_out x n_in], (2) W_k [n_out], (3) b [n_out]
+      param_shape = [num_outputs, num_inputs]
       call load_nop_param_from_inits( &
            nop_layer%params(1), nop_prefix, '_param1', &
-           inits, size(inits), [num_outputs, num_inputs])
+           inits, size(inits), param_shape)
+      param_shape = [num_outputs, 1]
       call load_nop_param_from_inits( &
            nop_layer%params(2), nop_prefix, '_param2', &
-           inits, size(inits), [num_outputs, 1])
+           inits, size(inits), param_shape)
       if(use_bias)then
+         param_shape = [num_outputs, 1]
          call load_nop_param_from_inits( &
               nop_layer%params(3), nop_prefix, '_param3', &
-              inits, size(inits), [num_outputs, 1])
+              inits, size(inits), param_shape)
       end if
 
       allocate(layer, source=nop_layer)
@@ -794,6 +807,7 @@ contains
 
     block
       type(orthogonal_nop_block_type) :: ono_layer
+      integer, dimension(2) :: param_shape
 
       ono_layer = orthogonal_nop_block_type( &
            num_outputs = num_outputs, &
@@ -805,19 +819,23 @@ contains
 
       ! params: (1) R [nb x nb], (2) B [n_in x nb], (3) W [n_out x n_in],
       !         (4) b [n_out]
+      param_shape = [num_modes, num_modes]
       call load_nop_param_from_inits( &
            ono_layer%params(1), nop_prefix, '_param1', &
-           inits, size(inits), [num_modes, num_modes])
+           inits, size(inits), param_shape)
+      param_shape = [num_inputs, num_modes]
       call load_nop_param_from_inits( &
            ono_layer%params(2), nop_prefix, '_param2', &
-           inits, size(inits), [num_inputs, num_modes])
+           inits, size(inits), param_shape)
+      param_shape = [num_outputs, num_inputs]
       call load_nop_param_from_inits( &
            ono_layer%params(3), nop_prefix, '_param3', &
-           inits, size(inits), [num_outputs, num_inputs])
+           inits, size(inits), param_shape)
       if(use_bias)then
+         param_shape = [num_outputs, 1]
          call load_nop_param_from_inits( &
               ono_layer%params(4), nop_prefix, '_param4', &
-              inits, size(inits), [num_outputs, 1])
+              inits, size(inits), param_shape)
       end if
 
       allocate(layer, source=ono_layer)
@@ -873,6 +891,7 @@ contains
 
     block
       type(orthogonal_attention_layer_type) :: attn_layer
+      integer, dimension(2) :: param_shape
 
       attn_layer = orthogonal_attention_layer_type( &
            num_outputs = num_outputs, &
@@ -883,19 +902,23 @@ contains
       )
 
       ! params: (1) B, (2) mu, (3) W, (4) b
+      param_shape = [num_inputs, num_modes]
       call load_nop_param_from_inits( &
            attn_layer%params(1), nop_prefix, '_param1', &
-           inits, size(inits), [num_inputs, num_modes])
+           inits, size(inits), param_shape)
+      param_shape = [num_modes, 1]
       call load_nop_param_from_inits( &
            attn_layer%params(2), nop_prefix, '_param2', &
-           inits, size(inits), [num_modes, 1])
+           inits, size(inits), param_shape)
+      param_shape = [num_outputs, num_inputs]
       call load_nop_param_from_inits( &
            attn_layer%params(3), nop_prefix, '_param3', &
-           inits, size(inits), [num_outputs, num_inputs])
+           inits, size(inits), param_shape)
       if(use_bias)then
+         param_shape = [num_outputs, 1]
          call load_nop_param_from_inits( &
               attn_layer%params(4), nop_prefix, '_param4', &
-              inits, size(inits), [num_outputs, 1])
+              inits, size(inits), param_shape)
       end if
 
       allocate(layer, source=attn_layer)

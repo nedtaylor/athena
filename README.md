@@ -4,8 +4,9 @@
 [![Documentation Status](https://readthedocs.org/projects/athena/badge/?version=latest)](https://athena-fortran.readthedocs.io/en/latest/?badge=latest "athena ReadTheDocs")
 [![FPM](https://img.shields.io/badge/fpm-0.13--0.14-purple)](https://github.com/fortran-lang/fpm "View Fortran Package Manager")
 [![CMAKE](https://img.shields.io/badge/cmake-3.17--4.1-red)](https://github.com/Kitware/CMake/releases/ "View cmake")
-[![GCC compatibility](https://img.shields.io/badge/gcc-15.2.0--16.2.0-green)](https://gcc.gnu.org/gcc-13/ "View GCC")
-[![Flang](https://img.shields.io/badge/flang-22--23-blue)](https://flang.llvm.org/ "View Flang")
+[![GCC compatibility](https://img.shields.io/badge/gcc-15--16-green)](https://gcc.gnu.org/gcc-13/ "View GCC")
+[![Flang](https://img.shields.io/badge/flang-22--23-14576f)](https://flang.llvm.org/ "View Flang")
+[![GCC compatibility](https://img.shields.io/badge/ifx-2025--2026-06244d)](https://gcc.gnu.org/gcc-13/ "View ifx")
 [![Coverage](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/nedtaylor/fd7c07c046ecc92d92eaf7bdcb78c4b5/raw/athena_coverage_main.json)](https://nedtaylor.github.io/athena/ "View coverage report")
 <!-- [![Downloads](https://img.shields.io/github/downloads/nedtaylor/athena/total)](https://github.com/nedtaylor/athena/releases "View on GitHub") -->
 
@@ -89,8 +90,8 @@ The library has been developed and tested using the following compilers:
 - gfortran -- gcc 15.2.0
 - gfortran -- gcc 16.2.0
 - gfortran -- gcc 14.3.0
-- ifort -- Intel 2021.10.0.20230609
-- ifx -- IntelLLVM 2025.2.0
+- ifx -- IntelLLVM 2026.2.0
+- ifx -- IntelLLVM 2025.3.2
 - flang -- Flang 22.1.1
 - flang -- Flang 23.1.7
 

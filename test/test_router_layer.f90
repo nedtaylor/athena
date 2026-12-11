@@ -11,6 +11,8 @@ program test_router_layer
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
 
+#include "ifx_compat.h"
+
   logical :: success = .true.
   integer :: unit
   class(base_layer_type), allocatable :: read_layer
@@ -631,7 +633,7 @@ contains
     real(real32), dimension(:,:), intent(in) :: x
     real(real32), allocatable, dimension(:,:), intent(out) :: output
 
-    type(array_type), dimension(1,1) :: inp
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: inp
 
     call inp(1,1)%allocate(array_shape=[size(x,1), size(x,2)])
     inp(1,1)%val = x
@@ -672,7 +674,7 @@ contains
     logical, intent(inout) :: success
     character(*), intent(in) :: tag
 
-    type(array_type), dimension(1,1) :: xin
+    type(array_type) IFX_TEST_SAVE, dimension(1,1) :: xin
     type(array_type), pointer :: loss
     integer, parameter :: batch = 2
     real(real32), allocatable :: x0(:,:), ana_x(:,:), p0(:,:), pa(:,:)

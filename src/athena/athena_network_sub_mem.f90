@@ -88,12 +88,19 @@ contains
     ! Local variables
     integer :: i
 
+#ifdef __INTEL_LLVM_COMPILER
+    if(associated(this%batch_input))then
+#else
     if(allocated(this%batch_input))then
+#endif
        do i = 1, size(this%batch_input,1)
           if(this%batch_input(i,1)%allocated) &
                call this%batch_input(i,1)%deallocate(recycle=.true.)
        end do
        deallocate(this%batch_input)
+#ifdef __INTEL_LLVM_COMPILER
+       nullify(this%batch_input)
+#endif
     end if
     this%batch_input_next = 0
   end subroutine release_batch_input

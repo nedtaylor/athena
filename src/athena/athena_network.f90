@@ -95,7 +95,11 @@ module athena__network
      !! Input graph for the network
      type(array_type), dimension(:,:), allocatable :: expected_array
      !! Expected output array for the network
+#ifdef __INTEL_LLVM_COMPILER
+     type(array_type), dimension(:,:), pointer :: batch_input => null()
+#else
      type(array_type), dimension(:,:), allocatable :: batch_input
+#endif
      !! Append-only input records for real-valued batches, retained while a
      !! live graph may reference them
      integer :: batch_input_next = 0

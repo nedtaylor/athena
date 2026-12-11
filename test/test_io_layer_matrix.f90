@@ -36,7 +36,7 @@ program test_io_layer_matrix
         write(0,*) 'test_io_layer_matrix failed one or more tests'
         stop 1
      end if
-     return
+     stop 0
   end if
 
   call get_command_argument(1, arg)
@@ -309,8 +309,13 @@ contains
             .not.file_contains(trim(onnx_file), '"Unknown"'), &
             trim(label)//" ONNX export contains Unknown", success)
 
+#ifdef __INTEL_LLVM_COMPILER
+       call read_onnx_into(onnx_restored, trim(onnx_file), &
+            status=status, errmsg=errmsg)
+#else
        onnx_restored = read_onnx( &
             trim(onnx_file), status=status, errmsg=errmsg)
+#endif
        call require_status( &
             status, ATHENA_ONNX_OK, trim(label)//" ONNX read", success)
        if(status .eq. ATHENA_ONNX_OK)then

@@ -126,14 +126,14 @@ contains
     type(network_type), intent(inout) :: net
     real(real32), intent(in) :: input_data(:,:,:,:)
     real(real32), allocatable :: output(:,:)
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     type(array_type), pointer :: input_array(:,:)
 #else
     type(array_type) :: input_array(1,1)
 #endif
     integer :: leaf_id
 
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     allocate(input_array(1,1))
 #endif
     call input_array(1,1)%allocate( &
@@ -144,7 +144,7 @@ contains
     leaf_id = net%auto_graph%vertex(net%leaf_vertices(1))%id
     allocate(output, source=net%model(leaf_id)%layer%output(1,1)%val)
     call input_array(1,1)%deallocate()
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     deallocate(input_array)
 #endif
   end function evaluate_standard_network

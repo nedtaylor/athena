@@ -31,7 +31,7 @@ program inverse_design_example
   type(network_type), target :: network
   real(real32), dimension(:,:), allocatable :: x_opt
   type(array_type) :: x_array(1), y_array(1,1)
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
   ! ifort has a compiler frontend crash at the call site of the built-in inverse_design
   type(array_type) :: target_array, x_init_array, x_opt_array
 #endif
@@ -94,7 +94,7 @@ program inverse_design_example
 
      call network%set_batch_size(1)
      call network%forward(x)
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
      if(.not.allocated(network%expected_array))then
         allocate(network%expected_array(1,1))
      else
@@ -142,7 +142,7 @@ program inverse_design_example
   write(*,'(A,F8.4)') "  Expected optimal input:      ", 0.5_real32
   write(*,*)
 
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
   call target_array%allocate(source=target_y)
   call x_init_array%allocate(source=x_init)
   x_opt_array = network%inverse_design( &
@@ -197,7 +197,7 @@ contains
     !! This gives full control over the optimisation process.
     implicit none
 
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     type(array_type), pointer :: cx(:,:), cy(:,:)
 #else
     type(array_type) :: cx(1,1), cy(1,1)
@@ -212,7 +212,7 @@ contains
     call opt%init(num_params=1)
 
     ! initialise x from the same starting point
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     allocate(cx(1,1), cy(1,1))
 #endif
     call cx(1,1)%allocate(source=reshape([0.1_real32], [1,1]))
@@ -235,7 +235,7 @@ contains
        call network%model(root_id)%layer%output(1,1)%set_requires_grad(.true.)
 
        ! compute loss via network's loss function
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
        if(.not.allocated(network%expected_array))then
           allocate(network%expected_array(1,1))
        else
@@ -297,7 +297,7 @@ contains
 
     call cx(1,1)%deallocate()
     call cy(1,1)%deallocate()
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     deallocate(cx, cy)
 #endif
 

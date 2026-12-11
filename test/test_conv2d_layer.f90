@@ -11,6 +11,8 @@ program test_conv2d_layer
        context_of, set_num_threads
   implicit none
 
+#include "ifx_compat.h"
+
   class(base_layer_type), allocatable, target :: conv_layer
   class(base_layer_type), allocatable :: conv_layer1, conv_layer2
   class(base_layer_type), allocatable :: input_layer
@@ -334,7 +336,7 @@ contains
     integer, parameter :: STRIDES(N_CASES) = [1, 2, 1, 2]
     integer, parameter :: DILATIONS(N_CASES) = [1, 1, 2, 2]
     type(conv2d_layer_type) :: layer
-    type(array_type) :: xin(1,1)
+    type(array_type) IFX_TEST_SAVE :: xin(1,1)
     type(array_type), pointer :: loss
     real(real32), allocatable :: x0(:,:), w0(:), b0(:), ana_x(:,:), ana_w(:), ana_b(:)
     real(real32) :: eps, num
@@ -449,7 +451,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine run_bench()
     type(conv2d_layer_type) :: layer
-    type(array_type) :: xin(1,1), kernel, bias
+    type(array_type) IFX_TEST_SAVE :: xin(1,1), kernel, bias
     type(array_type), pointer :: loss, raw, ab
     real(8) :: t0, t1, t_fwd, t_rev, t_raw
     integer :: iter, c, nth_arg

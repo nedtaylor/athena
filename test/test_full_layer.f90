@@ -6,6 +6,8 @@ program test_full_layer
   use diffstruc, only: array_type, sum, squared
   implicit none
 
+#include "ifx_compat.h"
+
   class(base_layer_type), allocatable :: full_layer1, full_layer2, full_layer3
   class(base_layer_type), allocatable :: read_layer
   integer :: unit
@@ -167,7 +169,7 @@ contains
 !-------------------------------------------------------------------------------
   subroutine run_bench
     type(full_layer_type) :: layer
-    type(array_type) :: input(1,1)
+    type(array_type) IFX_TEST_SAVE :: input(1,1)
     type(array_type), pointer :: loss
     real(8) :: t0, t1, t_fwd, t_rev
     integer :: in_dim, out_dim, batch, n_fwd, n_rev, c, iter

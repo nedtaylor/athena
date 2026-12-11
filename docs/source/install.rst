@@ -76,7 +76,7 @@ Supported Compilers
 The library has been developed and tested with:
 
 * **gfortran** -- gcc 14.3.0, 15.2.0
-* **ifx** -- Intel Fortran Compiler 2025.2.0
+* **ifx** -- Intel Fortran Compiler 2026.2.0, 2025.3.2
 * **flang** -- Flang 22.1.1
 
 Installing Dependencies

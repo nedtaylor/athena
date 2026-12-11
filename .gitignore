@@ -51,3 +51,5 @@ docs/source/_static/ford
 *.ttf
 build-*/
 .tmp/*
+scripts/
+.docker/

@@ -240,35 +240,6 @@ program test_network
     end if
   end block validation
 
-!!! DOES NOT WORK DUE TO THE ORDER OF THE LAYERS NOT BEING UNDERSTOOD
-!!! This results in there being multiple input layers being created
-!!! Should we also enforce passing of an adjacency matrix?
-!!! write(*,*) network%auto_graph%adjacency
-!   !! check network allocation
-!   allocate(network2, source=network_type(layers=network%model, batch_size=4))
-!   call network2%compile( &
-!        optimiser = base_optimiser_type(learning_rate=learning_rate), &
-!        loss_method="mse", metrics=["loss"], verbose=1)
-!   if(network2%batch_size.ne.4)then
-!      write(0,*) "Batch size not set correctly"
-!      success = .false.
-!   end if
-
-!   !! check gradients
-!   call network2%set_gradients(0.1)
-! !   write(*,*) "hehe", network2%get_gradients()
-!   if(any(abs(network2%get_gradients()-0.1).gt.1.E-6))then
-!      write(0,*) "Gradients not set correctly"
-!      success = .false.
-!   end if
-!   allocate(gradients(network%get_num_params()))
-!   gradients = 0.2
-!   call network%set_gradients(gradients)
-!   if(any(abs(network%get_gradients()-0.2).gt.1.E-6))then
-!      write(0,*) "Gradients not set correctly"
-!      success = .false.
-!   end if
-
 
 !-------------------------------------------------------------------------------
 ! Test network copy and reduce

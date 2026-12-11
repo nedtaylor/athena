@@ -13,6 +13,8 @@ program test_moe_combine_layer
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
 
+#include "ifx_compat.h"
+
   logical :: success = .true.
   integer :: unit
   class(base_layer_type), allocatable :: read_layer
@@ -82,7 +84,7 @@ program test_moe_combine_layer
   write(*,*) "Test 2: forward weighted sum..."
   block
     type(moe_combine_layer_type) :: layer
-    type(array_type), target :: gates(1,1), expert_a(1,1), expert_b(1,1)
+    type(array_type) IFX_TEST_SAVE, target :: gates(1,1), expert_a(1,1), expert_b(1,1)
     type(array_ptr_type) :: input_list(3)
     real(real32) :: expected(3,2), gates_val(2,2)
     real(real32) :: expert_a_val(3,2), expert_b_val(3,2)
@@ -158,7 +160,7 @@ program test_moe_combine_layer
   write(*,*) "Test 2b: token-level metadata..."
   block
     type(moe_combine_layer_type) :: layer
-    type(array_type), target :: gates(1,1), expert_a(1,1), expert_b(1,1)
+    type(array_type) IFX_TEST_SAVE, target :: gates(1,1), expert_a(1,1), expert_b(1,1)
     type(array_ptr_type) :: input_list(3)
     real(real32) :: gates_val(2,3), expert_a_val(3,3), expert_b_val(3,3)
     real(real32) :: expected(3,3)
@@ -368,7 +370,7 @@ contains
     logical, intent(inout) :: success
 
     type(moe_combine_layer_type) :: layer
-    type(array_type), target :: gates(1,1), expert_a(1,1), expert_b(1,1)
+    type(array_type) IFX_TEST_SAVE, target :: gates(1,1), expert_a(1,1), expert_b(1,1)
     type(array_ptr_type) :: input_list(3)
     type(array_type), pointer :: loss
     real(real32), allocatable :: gates0(:,:), experts0(:,:,:)
@@ -506,7 +508,7 @@ contains
     logical, intent(inout) :: success
 
     type(moe_combine_layer_type) :: layer
-    type(array_type), target :: gates(1,1), expert_a(1,1), expert_b(1,1)
+    type(array_type) IFX_TEST_SAVE, target :: gates(1,1), expert_a(1,1), expert_b(1,1)
     type(array_ptr_type) :: input_list(3)
     type(array_type), pointer :: loss
     real(real32), allocatable :: gates0(:), a0(:), b0(:)
