@@ -87,6 +87,7 @@ contains
 #endif
     type(array_type), pointer :: output
     real(real32), allocatable :: upstream(:,:)
+    integer, dimension(2) :: stride, dilation
 
 #ifdef __INTEL_LLVM_COMPILER
     allocate(input)
@@ -102,7 +103,9 @@ contains
     call fill(kernel%val, 2)
     call input%set_requires_grad(.true.)
 
-    output => conv2d(input, kernel, [1, 1], [1, 1])
+    stride = [1, 1]
+    dilation = [1, 1]
+    output => conv2d(input, kernel, stride, dilation)
     allocate(upstream(size(output%val, 1), size(output%val, 2)))
     call fill(upstream, 3)
 

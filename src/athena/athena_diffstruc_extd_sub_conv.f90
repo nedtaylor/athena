@@ -13,8 +13,11 @@ contains
     type(array_type), intent(in), target :: kernel
     integer, intent(in) :: stride, dilation
     type(array_type), pointer :: output
+    integer, dimension(1) :: stride_, dilation_
+    stride_(1) = stride
+    dilation_(1) = dilation
 
-    output => conv_nd(input, kernel, 1, [stride], [dilation])
+    output => conv_nd(input, kernel, 1, stride_, dilation_)
   end function conv1d
 !############################################################################---
 

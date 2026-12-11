@@ -336,6 +336,8 @@ contains
     !! Parsed operators and vertex positions
     integer, dimension(0) :: empty_input
     !! Present-but-empty input list to suppress automatic sequential edges
+    integer, dimension(2) :: index
+    !! Index for adding edges to the graph
     logical :: use_output_edges
     !! Whether the file carries outgoing navigation
     type(edge_spec), allocatable, dimension(:) :: input_specs, output_specs
@@ -483,8 +485,9 @@ contains
                 call stop_program(err_msg)
                 return
              end if
+             index = [source_pos, -target_pos]
              call this%auto_graph%add_edge( &
-                  index = [source_pos, -target_pos], &
+                  index = index, &
                   feature = [1._real32], &
                   id = output_specs(i)%operator_id, &
                   update_adjacency = .true. &

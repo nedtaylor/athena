@@ -8,6 +8,8 @@ program test_diffstruc_extd
   type(array_type), target :: input, bias, kernel
   type(array_type), pointer :: output
 
+  integer, dimension(:), allocatable :: stride, dilation
+
   success = .true.
 
   write(*,'("Testing add_bias forward/backward")')
@@ -105,7 +107,11 @@ program test_diffstruc_extd
   call kernel%set_requires_grad(.true.)
   kernel%is_temporary = .false.
 
-  output => conv2d(input, kernel, stride=[1, 1], dilation=[1, 1])
+  allocate(stride(2))
+  allocate(dilation(2))
+  stride = [1, 1]
+  dilation = [1, 1]
+  output => conv2d(input, kernel, stride=stride, dilation=dilation)
   if(any(output%shape .ne. [1, 1, 1]))then
      success = .false.
      write(0,*) 'conv2d returned the wrong output shape'
@@ -152,7 +158,13 @@ program test_diffstruc_extd
   call kernel%set_requires_grad(.true.)
   kernel%is_temporary = .false.
 
-  output => conv3d(input, kernel, stride=[1, 1, 1], dilation=[1, 1, 1])
+  deallocate(stride)
+  deallocate(dilation)
+  allocate(stride(3))
+  allocate(dilation(3))
+  stride = [1, 1, 1]
+  dilation = [1, 1, 1]
+  output => conv3d(input, kernel, stride=stride, dilation=dilation)
   if(any(output%shape .ne. [1, 1, 1, 1]))then
      success = .false.
      write(0,*) 'conv3d returned the wrong output shape'
