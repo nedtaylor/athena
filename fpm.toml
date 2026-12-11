@@ -182,3 +182,8 @@ main = "main.f90"
 name = "attention_sequence"
 source-dir = "example/attention_sequence/src"
 main = "main.f90"
+
+[[example]]
+name = "checkpoint"
+source-dir = "example/checkpoint/src"
+main = "main.f90"

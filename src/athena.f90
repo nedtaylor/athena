@@ -84,7 +84,8 @@ module athena
        onnx_node_type, onnx_initialiser_type, onnx_tensor_type, &
        ATHENA_ONNX_OK, ATHENA_ONNX_UNSUPPORTED, ATHENA_ONNX_INVALID, &
        ATHENA_ONNX_IO_ERROR, &
-       ATHENA_MODEL_OK, ATHENA_MODEL_INVALID, ATHENA_MODEL_IO_ERROR
+       ATHENA_MODEL_OK, ATHENA_MODEL_INVALID, ATHENA_MODEL_IO_ERROR, &
+       ATHENA_MODEL_INCOMPATIBLE
   use athena__initialiser_data, only: data_init_type
   use athena__initialiser_gaussian, only: gaussian_init_type
   use athena__initialiser_he, only: he_uniform_init_type, he_normal_init_type

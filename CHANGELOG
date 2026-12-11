@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added attention layer
 - Added mixture of experts router and combine layers
 - Added graph data support for inverse design
+- Added PyTorch-style binary model-state and full-training-checkpoint I/O via `network_type%save_model_state`, `load_model_state`, `save_checkpoint`, and `load_checkpoint`, with parameter-layout, buffer-layout, and optimiser compatibility checks
+- Added `ATHENA_MODEL_INCOMPATIBLE` status constant for checkpoint compatibility failures
 
 ### Fixed
 - Fixed layer constructors so an omitted USE_BIAS and VERBOSE arguments no longer inherits a previous explicit value
@@ -37,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Refactored forward and backward passes, achieving over 4.2x speedup for mnist and pinn_burgers examples on a single thread
 - athena_network_sub.f90 has been split into multiple submodules for better organisation and maintainability
 - Updated ONNX opset support to version 28
+- Changed `train()` so that `num_epochs` means additional epochs starting from the network's current epoch, enabling training to resume from a loaded checkpoint
 
 ### Removed
 - Removed `key_dim`, `W_Q`, `W_K`, `W_V`, and the separate bypass from orthogonal attention

@@ -14,17 +14,17 @@ module athena__metrics
 
   type :: metric_dict_type
      !! Type for storing and handling metric data
-     character(10) :: key
+     character(10) :: key = ''
      !! Key for the metric
-     real(real32) :: val
+     real(real32) :: val = 0._real32
      !! Value of the metric
-     logical :: active
+     logical :: active = .false.
      !! Flag to indicate if the metric is active
-     real(real32) :: threshold
+     real(real32) :: threshold = 0._real32
      !! Threshold for the metric
-     integer :: window_width
+     integer :: window_width = 0
      !! Window width for checking convergence
-     integer :: num_entries
+     integer :: num_entries = 0
      !! Number of entries in the history
      real(real32), allocatable, dimension(:) :: history
      !! History of the metric

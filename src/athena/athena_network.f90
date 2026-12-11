@@ -32,7 +32,7 @@ module athena__network
      !! Type for defining a neural network with overloaded procedures
      character(len=:), allocatable :: name
      !! Name of the network
-     real(real32) :: accuracy_val, loss_val
+     real(real32) :: accuracy_val = 0._real32, loss_val = huge(1._real32)
      !! Accuracy and loss of the network
      integer :: batch_size = 0
      !! Batch size
@@ -113,6 +113,14 @@ module athena__network
      !! Print a summary of the network architecture
      procedure, pass(this) :: read
      !! Read the network from a file
+     procedure, pass(this) :: save_model_state
+     !! Save learnable parameters and persistent buffers to a binary file
+     procedure, pass(this) :: load_model_state
+     !! Load learnable parameters and persistent buffers from a binary file
+     procedure, pass(this) :: save_checkpoint
+     !! Save model state, optimiser state, and training metadata
+     procedure, pass(this) :: load_checkpoint
+     !! Load model state, optimiser state, and training metadata
      procedure, pass(this), private :: read_network_settings
      !! Read network settings from a file
      procedure, pass(this), private :: read_optimiser_settings
@@ -370,6 +378,66 @@ module athena__network
        !! File name
      end subroutine read
 
+     !! Interface for saving learnable parameters and persistent buffers
+     module subroutine save_model_state(this, file, verbose, status, errmsg)
+       !! Save model state to a binary file
+       class(network_type), intent(in) :: this
+       !! Instance of the network
+       character(*), intent(in) :: file
+       !! File name
+       integer, optional, intent(in) :: verbose
+       !! Verbosity level
+       integer, optional, intent(out) :: status
+       !! Write status (ATHENA_MODEL_* constant)
+       character(*), optional, intent(out) :: errmsg
+       !! Write error message
+     end subroutine save_model_state
+
+     !! Interface for loading learnable parameters and persistent buffers
+     module subroutine load_model_state(this, file, verbose, status, errmsg)
+       !! Load model state from a binary file
+       class(network_type), intent(inout) :: this
+       !! Instance of the network
+       character(*), intent(in) :: file
+       !! File name
+       integer, optional, intent(in) :: verbose
+       !! Verbosity level
+       integer, optional, intent(out) :: status
+       !! Read status (ATHENA_MODEL_* constant)
+       character(*), optional, intent(out) :: errmsg
+       !! Read error message
+     end subroutine load_model_state
+
+     !! Interface for saving a full training checkpoint
+     module subroutine save_checkpoint(this, file, verbose, status, errmsg)
+       !! Save a full training checkpoint to a binary file
+       class(network_type), intent(in) :: this
+       !! Instance of the network
+       character(*), intent(in) :: file
+       !! File name
+       integer, optional, intent(in) :: verbose
+       !! Verbosity level
+       integer, optional, intent(out) :: status
+       !! Write status (ATHENA_MODEL_* constant)
+       character(*), optional, intent(out) :: errmsg
+       !! Write error message
+     end subroutine save_checkpoint
+
+     !! Interface for loading a full training checkpoint
+     module subroutine load_checkpoint(this, file, verbose, status, errmsg)
+       !! Load a full training checkpoint from a binary file
+       class(network_type), intent(inout) :: this
+       !! Instance of the network
+       character(*), intent(in) :: file
+       !! File name
+       integer, optional, intent(in) :: verbose
+       !! Verbosity level
+       integer, optional, intent(out) :: status
+       !! Read status (ATHENA_MODEL_* constant)
+       character(*), optional, intent(out) :: errmsg
+       !! Read error message
+     end subroutine load_checkpoint
+
      !! Interface for reading network settings from a file
      module subroutine read_network_settings(this, unit)
        !! Read network settings from a file
@@ -606,7 +674,8 @@ module athena__network
        class(*), dimension(:,:), intent(in) :: output
        !! Expected output data (data labels)
        integer, intent(in) :: num_epochs
-       !! Number of epochs to train for
+       !! Number of additional epochs to train for, starting from the current
+       !! epoch
        integer, optional, intent(in) :: batch_size
        !! Batch size (DEPRECATED)
        real(real32), optional, intent(in) :: plateau_threshold

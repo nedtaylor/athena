@@ -31,7 +31,7 @@ contains
     class(*), dimension(:,:), intent(in) :: output
     !! Output data
     integer, intent(in) :: num_epochs
-    !! Number of epochs
+    !! Number of additional epochs, starting from the current epoch
     integer, optional, intent(in) :: batch_size
     !! Batch size
     real(real32), optional, intent(in) :: plateau_threshold
@@ -90,8 +90,8 @@ contains
     !! Formatted validation metrics for printing
 
     ! Training loop variables
-    integer :: epoch, batch, start_index, end_index
-    !! Loop index
+    integer :: epoch, batch, start_index, end_index, start_epoch
+    !! Loop index and first epoch of this call
     integer, allocatable, dimension(:) :: batch_order
     !! Batch order
 
@@ -225,7 +225,8 @@ contains
     call this%set_training_mode(mode_store)
 
 
-    epoch_loop: do epoch = 1, num_epochs
+    start_epoch = this%epoch
+    epoch_loop: do epoch = start_epoch + 1, start_epoch + num_epochs
        this%epoch = epoch
        !------------------------------------------------------------------------
        ! Shuffle batch order at the start of each epoch

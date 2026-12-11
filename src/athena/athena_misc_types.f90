@@ -23,7 +23,8 @@ module athena__misc_types
        onnx_tensor_type
   public :: ATHENA_ONNX_OK, ATHENA_ONNX_UNSUPPORTED, ATHENA_ONNX_INVALID, &
        ATHENA_ONNX_IO_ERROR
-  public :: ATHENA_MODEL_OK, ATHENA_MODEL_INVALID, ATHENA_MODEL_IO_ERROR
+  public :: ATHENA_MODEL_OK, ATHENA_MODEL_INVALID, ATHENA_MODEL_IO_ERROR, &
+       ATHENA_MODEL_INCOMPATIBLE
 
   integer, parameter :: ATHENA_ONNX_OK = 0
   !! ONNX operation completed successfully
@@ -40,6 +41,8 @@ module athena__misc_types
   !! Model arguments or content are invalid
   integer, parameter :: ATHENA_MODEL_IO_ERROR = ATHENA_ONNX_IO_ERROR
   !! Model file input/output failed
+  integer, parameter :: ATHENA_MODEL_INCOMPATIBLE = 4
+  !! Model file is incompatible with the rebuilt network or optimiser
 
 
 

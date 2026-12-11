@@ -64,7 +64,7 @@ module athena__optimiser
 
   type :: base_optimiser_type
      !! Base optimiser type
-     character(len=20) :: name
+     character(len=20) :: name = ''
      !! Name of the optimiser
      integer :: iter = 0
      !! Iteration number
