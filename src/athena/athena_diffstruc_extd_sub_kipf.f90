@@ -70,14 +70,15 @@ contains
     type(array_type) :: output
     !! Gradient tensor for left operand
 
+    integer, dimension(2) :: num_features, num_elements
+
+    num_features = [ this%left_operand%shape(1), this%left_operand%shape(1) ]
+    num_elements = [ size(this%left_operand%val,2), 1 ]
+
     output = reverse_kipf_propagate( upstream_grad, &
          this%indices, this%adj_ja, &
-         num_features = [ &
-              this%left_operand%shape(1), this%left_operand%shape(1) &
-         ], &
-         num_elements = [ &
-              size(this%left_operand%val,2), 1 &
-         ] &
+         num_features = num_features, &
+         num_elements = num_elements &
     )
 
   end function get_partial_kipf_propagate_left
