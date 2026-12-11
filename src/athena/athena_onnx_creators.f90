@@ -827,7 +827,7 @@ contains
       call load_nop_param_from_inits( &
            ono_layer%params(2), nop_prefix, '_param2', &
            inits, size(inits), param_shape)
-      param_shape = [num_inputs, num_inputs]
+      param_shape = [num_outputs, num_inputs]
       call load_nop_param_from_inits( &
            ono_layer%params(3), nop_prefix, '_param3', &
            inits, size(inits), param_shape)
