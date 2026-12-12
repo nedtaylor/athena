@@ -24,7 +24,8 @@ module athena__conv2d_layer
   !!
   !! Shape: \((W, H, C_{in}) \rightarrow (W', H', C_{out})\)
   use coreutils, only: real32, stop_program
-  use athena__base_layer, only: conv_layer_type, base_layer_type
+  use athena__base_layer, only: conv_layer_type, base_layer_type, &
+       learnable_layer_type
   use athena__pad2d_layer, only: pad2d_layer_type
   use athena__misc_types, only: base_init_type, &
        onnx_node_type, onnx_initialiser_type, onnx_tensor_type
@@ -54,6 +55,13 @@ module athena__conv2d_layer
      !! Read 2D convolutional layer from file
      procedure, pass(this) :: build_from_onnx => build_from_onnx_conv2d
      !! Build 2D convolutional layer from ONNX node and initialiser
+
+#ifdef __INTEL_LLVM_COMPILER
+     procedure, pass(this) :: reduce => reduce_conv2d
+     !! Merge another 2D convolutional layer into this one
+     procedure :: add_t_t => add_conv2d
+     !! Add two 2D convolutional layers
+#endif
 
      procedure, pass(this) :: forward => forward_conv2d
      !! Forward propagation derived type handler
@@ -122,6 +130,86 @@ contains
   end subroutine finalise_conv2d
 !###############################################################################
 
+#ifdef __INTEL_LLVM_COMPILER
+!###############################################################################
+  subroutine reduce_conv2d(this, input)
+    !! Merge two 2D convolutional layers via parameter summation
+    implicit none
+
+    class(conv2d_layer_type), intent(inout) :: this
+    class(learnable_layer_type), intent(in) :: input
+
+    real(real32), allocatable :: params(:), gradients(:)
+
+    select type(input)
+    type is (conv2d_layer_type)
+       params = this%get_params() + input%get_params()
+       call this%set_params(params)
+
+       gradients = this%get_gradients() + input%get_gradients()
+       call this%set_gradients(gradients)
+    class default
+       call stop_program("reduce_conv2d: incompatible layer type")
+    end select
+
+  end subroutine reduce_conv2d
+!###############################################################################
+
+
+!###############################################################################
+  function add_conv2d(a, b) result(output)
+    !! Add two 2D convolutional layers without whole-object allocatable copy
+    implicit none
+
+    class(conv2d_layer_type), intent(in) :: a
+    class(learnable_layer_type), intent(in) :: b
+    class(learnable_layer_type), allocatable :: output
+
+    type(conv2d_layer_type) :: layer
+    character(len=20) :: padding
+    real(real32), allocatable :: params(:), gradients(:)
+
+    select type(b)
+    type is (conv2d_layer_type)
+       padding = 'valid'
+       if(allocated(a%pad_layer)) padding = a%pad_layer%method
+
+       call layer%set_hyperparams( &
+            num_filters = a%num_filters, &
+            kernel_size = a%knl, stride = a%stp, dilation = a%dil, &
+            padding = padding, &
+            use_bias = a%use_bias, &
+            activation = a%activation, &
+            kernel_initialiser = a%kernel_init, &
+            bias_initialiser = a%bias_init &
+       )
+
+       layer%fused_actv = a%fused_actv
+
+       if(allocated(a%input_shape)) call layer%init(a%input_shape)
+
+       params = a%get_params() + b%get_params()
+       call layer%set_params(params)
+
+       gradients = a%get_gradients() + b%get_gradients()
+       call layer%set_gradients(gradients)
+
+       layer%id = a%id
+       layer%inference = a%inference
+       layer%use_graph_input = a%use_graph_input
+       layer%use_graph_output = a%use_graph_output
+       layer%subtype = a%subtype
+       layer%serialisable = a%serialisable
+       layer%onnx_exportable = a%onnx_exportable
+
+       allocate(output, source=layer)
+    class default
+       call stop_program("add_conv2d: incompatible layer type")
+    end select
+
+  end function add_conv2d
+!###############################################################################
+#endif
 
 !##############################################################################!
 ! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
