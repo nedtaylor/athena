@@ -59,5 +59,9 @@ The following are some of the key derived types and their main methods documente
   * ``test()``: Method to evaluate the network on test data
   * ``predict()``: Method to make predictions with the network
   * ``update()``: Method to update learnable parameters
+  * ``save_model_state()``: Save learnable parameters and persistent buffers to a binary file
+  * ``load_model_state()``: Load learnable parameters and persistent buffers from a binary file
+  * ``save_checkpoint()``: Save model state, optimiser state and training metadata
+  * ``load_checkpoint()``: Load model state, optimiser state and training metadata
 
 For complete details and source code, please refer to the FORD documentation linked above.

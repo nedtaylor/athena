@@ -26,7 +26,9 @@ Arguments
 
 * ``input`` (required): Training input data.
 * ``output`` (required): Training targets.
-* ``num_epochs`` (required): Number of epochs.
+* ``num_epochs`` (required): Number of additional epochs to run, starting from
+  the network's current epoch (``network%epoch``). A freshly compiled network
+  has epoch zero, so this is the total number of epochs in that case.
 * ``batch_size`` (optional): Batch size used for training.
 * ``plateau_threshold`` (optional): Plateau check threshold.
 * ``shuffle_batches`` (optional): Whether to shuffle batch order each epoch.
@@ -74,6 +76,32 @@ The default behavior is to check for convergence and stop training early if a pl
 
 When validation data is provided and ``early_stopping`` is ``.true.``, the validation loss is compared against ``plateau_threshold`` directly. If the validation loss falls below ``plateau_threshold``, training stops early.
 
+
+Resuming Training
+-----------------
+
+Because ``num_epochs`` counts additional epochs from ``network%epoch``, a
+network restored from a full checkpoint continues from the saved epoch rather
+than restarting at one:
+
+.. code-block:: fortran
+
+   ! Rebuild the architecture and compile with the same optimiser
+   call build_network(network)
+   call network%compile( &
+        optimiser=adam_optimiser_type(learning_rate=1.0e-3), &
+        loss_method="mse", accuracy_method="mse", &
+        metrics=["loss", "accuracy"], batch_size=32)
+
+   ! compile -> load -> train
+   call network%load_checkpoint("checkpoint.bin")
+   call network%train( &
+        input=train_x, output=train_y, num_epochs=10, &
+        shuffle_batches=.false., early_stopping=.false.)
+
+After this call the epoch has advanced by ten; the optimiser iteration count,
+learning-rate decay state and metric history also continue from the checkpoint.
+See :ref:`saving-loading` for the checkpoint format and compatibility checks.
 
 Validation
 ----------
