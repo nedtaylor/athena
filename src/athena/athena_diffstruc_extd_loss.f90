@@ -62,7 +62,7 @@ contains
     !! Get partial derivative of huber loss (in-place version)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     where (abs(this%left_operand%val) .le. this%right_operand%val(1,1))

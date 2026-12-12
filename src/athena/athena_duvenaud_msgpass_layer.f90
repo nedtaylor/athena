@@ -564,7 +564,7 @@ contains
        call this%params(t)%set_requires_grad(.true.)
        this%params(t)%is_temporary = .false.
        this%params(t)%is_sample_dependent = .false.
-       this%params(t)%self%indices = [ &
+       this%params(t)%self%int_meta1d = [ &
             this%min_vertex_degree, this%max_vertex_degree &
        ]
        call this%params(t+this%num_time_steps)%set_requires_grad(.true.)

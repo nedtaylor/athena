@@ -34,9 +34,9 @@ contains
             input%val( stride_idx + 1 : stride_idx + pool_size, s ) &
        ) / pool_size
     end do
-    allocate(output%adj_ja(1,2))
-    output%adj_ja(1,1) = pool_size
-    output%adj_ja(1,2) = stride
+    allocate(output%int_meta2d(1,2))
+    output%int_meta2d(1,1) = pool_size
+    output%int_meta2d(1,2) = stride
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_avgpool1d
@@ -72,7 +72,7 @@ contains
 
     ! Arguments
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     ! Local variables
@@ -84,8 +84,8 @@ contains
 
     ! Unpack parameters
     input_shape = [ this%left_operand%shape, size(this%val, dim=2) ]
-    pool_size(1) = this%adj_ja(1,1)
-    stride(1) = this%adj_ja(1,2)
+    pool_size(1) = this%int_meta2d(1,1)
+    stride(1) = this%int_meta2d(1,2)
     input_h = input_shape(1)
 
     output = 0._real32
@@ -162,9 +162,9 @@ contains
        end do
        output%val(idx, s) = pool_sum * pool_norm
     end do
-    allocate(output%adj_ja(2,2))
-    output%adj_ja(:,1) = pool_size
-    output%adj_ja(:,2) = stride
+    allocate(output%int_meta2d(2,2))
+    output%int_meta2d(:,1) = pool_size
+    output%int_meta2d(:,2) = stride
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_avgpool2d
@@ -200,7 +200,7 @@ contains
 
     ! Arguments
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     ! Local variables
@@ -214,8 +214,8 @@ contains
 
     ! Unpack parameters
     input_shape = [ this%left_operand%shape, size(this%val, dim=2) ]
-    pool_size = this%adj_ja(:,1)
-    stride    = this%adj_ja(:,2)
+    pool_size = this%int_meta2d(:,1)
+    stride    = this%int_meta2d(:,2)
     input_h = input_shape(1)
     channel_size_in = input_h * input_shape(2)
     channel_size_out = this%shape(1) * this%shape(2)
@@ -313,9 +313,9 @@ contains
        output%val(idx, s) = pool_sum * pool_norm
     end do
 
-    allocate(output%adj_ja(3,2))
-    output%adj_ja(:,1) = pool_size
-    output%adj_ja(:,2) = stride
+    allocate(output%int_meta2d(3,2))
+    output%int_meta2d(:,1) = pool_size
+    output%int_meta2d(:,2) = stride
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_avgpool3d
@@ -351,7 +351,7 @@ contains
 
     ! Arguments
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     ! Local variables
@@ -365,8 +365,8 @@ contains
 
     ! Unpack parameters
     input_shape = [ this%left_operand%shape, size(this%val, dim=2) ]
-    pool_size = this%adj_ja(:,1)
-    stride    = this%adj_ja(:,2)
+    pool_size = this%int_meta2d(:,1)
+    stride    = this%int_meta2d(:,2)
     input_h = input_shape(1)
     input_hw = input_h * input_shape(2)
     channel_size_in = input_hw * input_shape(3)
@@ -443,9 +443,9 @@ contains
             input%val( stride_idx + 1 : stride_idx + pool_size, s ) &
        )
     end do
-    allocate(output%adj_ja(1,2))
-    output%adj_ja(1,1) = pool_size
-    output%adj_ja(1,2) = stride
+    allocate(output%int_meta2d(1,2))
+    output%int_meta2d(1,1) = pool_size
+    output%int_meta2d(1,2) = stride
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_maxpool1d
@@ -481,7 +481,7 @@ contains
 
     ! Arguments
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     ! Local variables
@@ -492,8 +492,8 @@ contains
     integer, dimension(1) :: pool_size, stride
 
     input_shape = [ this%left_operand%shape, size(this%val, dim=2) ]
-    pool_size(1) = this%adj_ja(1,1)
-    stride(1) = this%adj_ja(1,2)
+    pool_size(1) = this%int_meta2d(1,1)
+    stride(1) = this%int_meta2d(1,2)
     input_h = input_shape(1)
 
     output = 0._real32
@@ -617,9 +617,9 @@ contains
        !$omp end parallel do
     end if
 
-    allocate(output%adj_ja(2,2))
-    output%adj_ja(:,1) = pool_size
-    output%adj_ja(:,2) = stride
+    allocate(output%int_meta2d(2,2))
+    output%int_meta2d(:,1) = pool_size
+    output%int_meta2d(:,2) = stride
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_maxpool2d
@@ -654,7 +654,7 @@ contains
 
     ! Arguments
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     ! Local variables
@@ -668,8 +668,8 @@ contains
 
     ! Unpack parameters
     input_shape = [ this%left_operand%shape, size(this%val, dim=2) ]
-    pool_size = this%adj_ja(:,1)
-    stride    = this%adj_ja(:,2)
+    pool_size = this%int_meta2d(:,1)
+    stride    = this%int_meta2d(:,2)
     input_h = input_shape(1)
     channel_size_in = input_h * input_shape(2)
     channel_size_out = this%shape(1) * this%shape(2)
@@ -824,9 +824,9 @@ contains
        output%val(idx, s) = pool_max
     end do
 
-    allocate(output%adj_ja(3,2))
-    output%adj_ja(:,1) = pool_size
-    output%adj_ja(:,2) = stride
+    allocate(output%int_meta2d(3,2))
+    output%int_meta2d(:,1) = pool_size
+    output%int_meta2d(:,2) = stride
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_maxpool3d
@@ -862,7 +862,7 @@ contains
 
     ! Arguments
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     ! Local variables
@@ -877,8 +877,8 @@ contains
 
     ! Unpack parameters
     input_shape = [ this%left_operand%shape, size(this%val, dim=2) ]
-    pool_size = this%adj_ja(:,1)
-    stride    = this%adj_ja(:,2)
+    pool_size = this%int_meta2d(:,1)
+    stride    = this%int_meta2d(:,2)
     input_h = input_shape(1)
     input_hw = input_h * input_shape(2)
     channel_size_in = input_hw * input_shape(3)
