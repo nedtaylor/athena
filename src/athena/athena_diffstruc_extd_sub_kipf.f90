@@ -45,8 +45,8 @@ contains
        end do
     end do
 
-    c%indices = adj_ia
-    c%adj_ja = adj_ja
+    c%int_meta1d = adj_ia
+    c%int_meta2d = adj_ja
     c%value_partial_ok = .true.
     c%get_partial_left => get_partial_kipf_propagate_left
     c%get_partial_left_val => get_partial_kipf_propagate_left_val
@@ -76,7 +76,7 @@ contains
     num_elements = [ size(this%left_operand%val,2), 1 ]
 
     output = reverse_kipf_propagate( upstream_grad, &
-         this%indices, this%adj_ja, &
+         this%int_meta1d, this%int_meta2d, &
          num_features = num_features, &
          num_elements = num_elements &
     )
@@ -90,7 +90,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for left operand
@@ -101,9 +101,9 @@ contains
 
     output = 0._real32
     do concurrent(v=1:size(upstream_grad,2))
-       do w = this%indices(v), this%indices(v+1)-1
+       do w = this%int_meta1d(v), this%int_meta1d(v+1)-1
           do concurrent(i = 1:size(upstream_grad,1))
-             output(i,this%adj_ja(1,w)) = output(i,this%adj_ja(1,w)) + &
+             output(i,this%int_meta2d(1,w)) = output(i,this%int_meta2d(1,w)) + &
                   upstream_grad(i, v)
           end do
        end do
@@ -147,8 +147,8 @@ contains
        end do
     end do
 
-    c%indices = adj_ia
-    c%adj_ja = adj_ja
+    c%int_meta1d = adj_ia
+    c%int_meta2d = adj_ja
     c%value_partial_ok = .true.
     c%get_partial_left => get_partial_left_reverse_kipf_propagate
     c%get_partial_left_val => get_partial_left_reverse_kipf_propagate_val
@@ -173,7 +173,7 @@ contains
     !! Gradient tensor for left operand
 
     output = kipf_propagate( upstream_grad, &
-         this%indices, this%adj_ja &
+         this%int_meta1d, this%int_meta2d &
     )
 
   end function get_partial_left_reverse_kipf_propagate
@@ -186,7 +186,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for left operand
@@ -196,9 +196,9 @@ contains
     !! Loop indices
     output = 0._real32
     do concurrent(v=1:size(upstream_grad,2))
-       do w = this%indices(v), this%indices(v+1)-1
+       do w = this%int_meta1d(v), this%int_meta1d(v+1)-1
           do concurrent(i = 1:size(upstream_grad,1))
-             output(i,this%adj_ja(1,w)) = output(i,this%adj_ja(1,w)) + &
+             output(i,this%int_meta2d(1,w)) = output(i,this%int_meta2d(1,w)) + &
                   upstream_grad(i, v)
           end do
        end do

@@ -41,8 +41,8 @@ contains
        end do
     end do
 
-    c%indices = adj_ia
-    c%adj_ja = adj_ja
+    c%int_meta1d = adj_ia
+    c%int_meta2d = adj_ja
     c%value_partial_ok = .true.
     c%get_partial_left => get_partial_duvenaud_propagate_left
     c%get_partial_right => get_partial_duvenaud_propagate_right
@@ -78,7 +78,7 @@ contains
     right_is_temporary_local = this%right_operand%is_temporary
     this%right_operand%is_temporary = .false.
     ptr => duvenaud_propagate( upstream_grad, this%right_operand, &
-         this%indices, this%adj_ja )
+         this%int_meta1d, this%int_meta2d )
     this%right_operand%is_temporary = right_is_temporary_local
     call output%assign_replacing_history(ptr)
 
@@ -105,7 +105,7 @@ contains
     left_is_temporary_local = this%left_operand%is_temporary
     this%left_operand%is_temporary = .false.
     ptr => duvenaud_propagate( this%left_operand, upstream_grad, &
-         this%indices, this%adj_ja )
+         this%int_meta1d, this%int_meta2d )
     this%left_operand%is_temporary = left_is_temporary_local
     call output%assign_replacing_history(ptr)
 
@@ -120,7 +120,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for left operand
@@ -133,8 +133,8 @@ contains
     num_elements = size(this%left_operand%val,2)
     output = 0._real32
     do concurrent(v=1:num_elements)
-       do w = this%indices(v), this%indices(v+1)-1
-          output(:,this%adj_ja(1,w)) = output(:,this%adj_ja(1,w)) + &
+       do w = this%int_meta1d(v), this%int_meta1d(v+1)-1
+          output(:,this%int_meta2d(1,w)) = output(:,this%int_meta2d(1,w)) + &
                [ upstream_grad(1:num_features, v) ]
        end do
     end do
@@ -149,7 +149,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for right operand
@@ -162,8 +162,8 @@ contains
     num_elements = size(this%left_operand%val,2)
     output = 0._real32
     do concurrent(v=1:num_elements)
-       do w = this%indices(v), this%indices(v+1)-1
-          output(:,this%adj_ja(2,w)) = output(:,this%adj_ja(2,w)) + &
+       do w = this%int_meta1d(v), this%int_meta1d(v+1)-1
+          output(:,this%int_meta2d(2,w)) = output(:,this%int_meta2d(2,w)) + &
                [ upstream_grad(num_features+1:, v) ]
        end do
     end do
@@ -208,7 +208,7 @@ contains
             weight%val(interval*(d-1)+1:interval*d,1)
        c%val(:,v) = matmul(w_ptr, a%val(:,v) / real(d, real32))
     end do
-    c%indices = adj_ia
+    c%int_meta1d = adj_ia
 
     c%value_partial_ok = .true.
     c%get_partial_left => get_partial_duvenaud_update_weight
@@ -268,7 +268,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for input features
@@ -287,12 +287,12 @@ contains
     num_output_features = size(upstream_grad,1)
     num_input_features = this%right_operand%shape(1)
     interval = num_output_features * num_input_features
-    min_degree = this%left_operand%indices(1)
-    max_degree = this%left_operand%indices(2)
+    min_degree = this%left_operand%int_meta1d(1)
+    max_degree = this%left_operand%int_meta1d(2)
     do concurrent(v=1:size(upstream_grad,2))
        d = max( &
             min_degree, &
-            min(this%indices(v+1) - this%indices(v), max_degree ) &
+            min(this%int_meta1d(v+1) - this%int_meta1d(v), max_degree ) &
        ) - min_degree + 1
        tmp = reshape(this%left_operand%val((d-1)*interval+1:d*interval,1), &
             [num_output_features, num_input_features] )
@@ -310,7 +310,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for packed weights
@@ -327,12 +327,12 @@ contains
     num_output_features = size(upstream_grad,1)
     num_input_features = this%right_operand%shape(1)
     interval = num_output_features * num_input_features
-    min_degree = this%left_operand%indices(1)
-    max_degree = this%left_operand%indices(2)
+    min_degree = this%left_operand%int_meta1d(1)
+    max_degree = this%left_operand%int_meta1d(2)
     do concurrent(v=1:size(upstream_grad,2))
        d_val = max( &
             min_degree, &
-            min(this%indices(v+1) - this%indices(v), max_degree ) &
+            min(this%int_meta1d(v+1) - this%int_meta1d(v), max_degree ) &
        ) - min_degree + 1
        d_offset = (d_val - 1) * interval
        do concurrent(i = 1:num_output_features, j=1:num_input_features)

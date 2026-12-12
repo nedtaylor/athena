@@ -27,12 +27,12 @@ contains
     output%variance = variance
     num_dims = size(input%shape)
     num_elements = product(input%shape(1:num_dims - 1))
-    allocate(output%self%adj_ja(input%shape(num_dims) + 1, 2))
+    allocate(output%self%int_meta2d(input%shape(num_dims) + 1, 2))
     do c = 1, input%shape(num_dims)
-       output%self%adj_ja(c, 1) = encode_real32(mean(c))
-       output%self%adj_ja(c, 2) = encode_real32(variance(c))
+       output%self%int_meta2d(c, 1) = encode_real32(mean(c))
+       output%self%int_meta2d(c, 2) = encode_real32(variance(c))
     end do
-    output%self%adj_ja(input%shape(num_dims) + 1, 1) = encode_real32(epsilon)
+    output%self%int_meta2d(input%shape(num_dims) + 1, 1) = encode_real32(epsilon)
     do concurrent(c = 1:input%shape(num_dims))
        do concurrent(s = 1:size(input%val,2), i = 1:num_elements)
           output%val(i + (c-1) * num_elements, s) = &
@@ -73,8 +73,8 @@ contains
     num_dims = size(input%shape)
     num_elements = product(input%shape(1:num_dims - 1))
     norm = real(num_elements * size(input%val,2), real32)
-    allocate(output%self%adj_ja(input%shape(num_dims) + 1, 2))
-    output%self%adj_ja(input%shape(num_dims) + 1, 1) = encode_real32(epsilon)
+    allocate(output%self%int_meta2d(input%shape(num_dims) + 1, 2))
+    output%self%int_meta2d(input%shape(num_dims) + 1, 1) = encode_real32(epsilon)
     do c = 1, input%shape(num_dims)
        mu = 0._real32
        var = 0._real32
@@ -89,8 +89,8 @@ contains
           output%mean(c) = mu
           output%variance(c) = var
        end if
-       output%self%adj_ja(c, 1) = encode_real32(output%mean(c))
-       output%self%adj_ja(c, 2) = encode_real32(output%variance(c))
+       output%self%int_meta2d(c, 1) = encode_real32(output%mean(c))
+       output%self%int_meta2d(c, 2) = encode_real32(output%variance(c))
 
        do concurrent(s = 1:size(input%val,2), i = 1:num_elements)
           output%val(i + (c-1) * num_elements, s) = &
@@ -151,7 +151,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, c, s, num_dims, num_elements
@@ -161,7 +161,7 @@ contains
 
     input_shape = this%left_operand%shape
 
-    eps = decode_real32(this%adj_ja(size(this%adj_ja,1), 1))
+    eps = decode_real32(this%int_meta2d(size(this%int_meta2d,1), 1))
     num_dims = size(this%shape)
     num_elements = product(this%shape(1:num_dims - 1))
 
@@ -175,8 +175,8 @@ contains
     )
 
     do c = 1, input_shape(num_dims)
-       mu = decode_real32(this%adj_ja(c, 1))
-       var = decode_real32(this%adj_ja(c, 2))
+       mu = decode_real32(this%int_meta2d(c, 1))
+       var = decode_real32(this%int_meta2d(c, 2))
 
        ! Normalised input
        x_hat = ( &
@@ -203,7 +203,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: c, num_dims, num_elements
@@ -213,7 +213,7 @@ contains
 
     input_shape = this%left_operand%shape
 
-    eps = decode_real32(this%adj_ja(size(this%adj_ja,1), 1))
+    eps = decode_real32(this%int_meta2d(size(this%int_meta2d,1), 1))
     num_dims = size(this%shape)
     num_elements = product(this%shape(1:num_dims - 1))
 
@@ -222,8 +222,8 @@ contains
     allocate(x_hat(num_elements, size(upstream_grad,2)))
 
     do c = 1, input_shape(num_dims)
-       mu = decode_real32(this%adj_ja(c, 1))
-       var = decode_real32(this%adj_ja(c, 2))
+       mu = decode_real32(this%int_meta2d(c, 1))
+       var = decode_real32(this%int_meta2d(c, 2))
 
        ! Normalised input
        x_hat(:,:) = ( &

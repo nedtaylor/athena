@@ -118,14 +118,14 @@ contains
     !$omp end parallel do
     deallocate(table)
 
-    allocate(output%indices(3))
-    output%indices(1) = num_channels
-    output%indices(2) = num_filters
-    output%indices(3) = nd
-    allocate(output%adj_ja(nd,3))
-    output%adj_ja(:,1) = stride
-    output%adj_ja(:,2) = dilation
-    output%adj_ja(:,3) = k_dims(1:nd)
+    allocate(output%int_meta1d(3))
+    output%int_meta1d(1) = num_channels
+    output%int_meta1d(2) = num_filters
+    output%int_meta1d(3) = nd
+    allocate(output%int_meta2d(nd,3))
+    output%int_meta2d(:,1) = stride
+    output%int_meta2d(:,2) = dilation
+    output%int_meta2d(:,3) = k_dims(1:nd)
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_conv_input
@@ -268,7 +268,7 @@ contains
     !! scatter-add of the patch gradients.
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: nd, s, d, ns, nth
@@ -323,7 +323,7 @@ contains
     !! value instead of relying on scratch contents.
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = 0.0_real32
@@ -337,7 +337,7 @@ contains
     !! the caller's accumulator.
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: nd, s, tid, nth
@@ -416,9 +416,9 @@ contains
     integer, intent(out) :: kernel_size, num_positions
     integer :: d
 
-    nd = this%indices(3)
-    num_channels = this%indices(1)
-    num_filters = this%indices(2)
+    nd = this%int_meta1d(3)
+    num_channels = this%int_meta1d(1)
+    num_filters = this%int_meta1d(2)
     in_dims = 1
     k_dims = 1
     out_dims = 1
@@ -427,9 +427,9 @@ contains
     do d = 1, nd
        in_dims(d) = this%left_operand%shape(d)
        out_dims(d) = this%shape(d)
-       k_dims(d) = this%adj_ja(d,3)
-       stride(d) = this%adj_ja(d,1)
-       dilation(d) = this%adj_ja(d,2)
+       k_dims(d) = this%int_meta2d(d,3)
+       stride(d) = this%int_meta2d(d,1)
+       dilation(d) = this%int_meta2d(d,2)
     end do
     kernel_volume = product(k_dims(1:nd))
     kernel_size = num_channels * kernel_volume

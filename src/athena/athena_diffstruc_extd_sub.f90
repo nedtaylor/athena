@@ -102,8 +102,8 @@ contains
     end if
 
     output => input%create_result()
-    allocate(output%indices(2))
-    output%indices(1) = dim
+    allocate(output%int_meta1d(2))
+    output%int_meta1d(1) = dim
     if(dim_act_on_shape_)then
        num_dims = size(input%shape)
        if(dim .gt. num_dims)then
@@ -153,10 +153,10 @@ contains
           end do
           !$omp end parallel do
        end if
-       output%indices(2) = 1
+       output%int_meta1d(2) = 1
     else
        call stop_program("add_bias: dim_act_on_shape=.false. not implemented yet")
-       output%indices(2) = 0
+       output%int_meta1d(2) = 0
     end if
 
     output%value_partial_ok = .true.
@@ -189,7 +189,7 @@ contains
     !! Get partial derivative with respect to left operand
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     if(size(upstream_grad,2).ne.size(output,2))then
@@ -227,7 +227,7 @@ contains
     !! even when the scratch buffer was reused.
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = 0.0_real32
@@ -239,7 +239,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: j, k, s, idx, itmp1
@@ -249,14 +249,14 @@ contains
     num_elements_pre = 1
     num_elements_post = 1
     do j = 1, num_dims
-       if(j .lt. this%indices(1))then
+       if(j .lt. this%int_meta1d(1))then
           num_elements_pre = num_elements_pre * this%left_operand%shape(j)
-       elseif(j .gt. this%indices(1))then
+       elseif(j .gt. this%int_meta1d(1))then
           num_elements_post = num_elements_post * this%left_operand%shape(j)
        end if
     end do
 
-    itmp1 = num_elements_pre * this%left_operand%shape(this%indices(1))
+    itmp1 = num_elements_pre * this%left_operand%shape(this%int_meta1d(1))
     output = 0._real32
     do s = 1, size(upstream_grad, 2)
        do k = 1, num_elements_post
@@ -334,7 +334,7 @@ contains
     !! Get partial derivative of piecewise activation (in-place version)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     where(this%left_operand%val.lt.-this%right_operand%val(2,1) .or. &
@@ -372,8 +372,8 @@ contains
     else
        call stop_program("softmax_array: Unsupported dimension")
     end if
-    allocate(output%indices(1))
-    output%indices(1) = dim
+    allocate(output%int_meta1d(1))
+    output%int_meta1d(1) = dim
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_softmax
@@ -398,14 +398,14 @@ contains
 
     integer :: dim
 
-    if(this%indices(1).eq.1)then
+    if(this%int_meta1d(1).eq.1)then
        dim = 2
     else
        dim = 1
     end if
     ! ptr => this * upstream_grad
     ! ptr => ptr - this * sum(ptr, dim=dim)
-    ptr => softmax_reverse_array(this, upstream_grad, this%indices(1))
+    ptr => softmax_reverse_array(this, upstream_grad, this%int_meta1d(1))
     call output%assign_replacing_history(ptr)
 
   end function get_partial_softmax
@@ -414,12 +414,12 @@ contains
     !! Get partial derivative of softmax activation (in-place version)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: s, dim
 
-    if(this%indices(1).eq.1)then
+    if(this%int_meta1d(1).eq.1)then
        dim = 2
     else
        dim = 1
@@ -440,7 +440,7 @@ contains
     !! Get partial derivative of softmax activation (in-place version, summed over samples)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: s, i, ib, iend, nfeat, nsamp, nth
@@ -450,7 +450,7 @@ contains
     output = 0.0_real32
     nth = effective_threads(this)
     if(nth <= 1)then
-       if(this%indices(1) .eq. 1)then
+       if(this%int_meta1d(1) .eq. 1)then
           nsamp = size(this%val,1)
           nfeat = size(this%val,2)
           do s = 1, nsamp
@@ -478,7 +478,7 @@ contains
           end do
        end if
     else
-       if(this%indices(1) .eq. 1)then
+       if(this%int_meta1d(1) .eq. 1)then
           nsamp = size(this%val,1)
           nfeat = size(this%val,2)
        else
@@ -491,7 +491,7 @@ contains
        !$omp if(nsamp > 1) private(dot)
        do s = 1, nsamp
           dot = 0.0_real32
-          if(this%indices(1) .eq. 1)then
+          if(this%int_meta1d(1) .eq. 1)then
              do i = 1, nfeat
                 dot = dot + upstream_grad(s,i) * this%val(s,i)
              end do
@@ -510,7 +510,7 @@ contains
        !$omp if(nfeat > 1) private(ib, iend, s, i)
        do ib = 1, nfeat, 128
           iend = min(nfeat, ib + 127)
-          if(this%indices(1) .eq. 1)then
+          if(this%int_meta1d(1) .eq. 1)then
              do s = 1, nsamp
                 do i = ib, iend
                    output(i) = output(i) + this%val(s,i) * &
@@ -611,7 +611,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: s
@@ -641,7 +641,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: e, s
@@ -743,8 +743,8 @@ contains
        end if
 
        output => gates%create_result([num_features, num_tokens, num_samples])
-       allocate(output%indices(4))
-       output%indices = [num_experts, num_features, num_tokens, 1]
+       allocate(output%int_meta1d(4))
+       output%int_meta1d = [num_experts, num_features, num_tokens, 1]
 
        do s = 1, num_samples
           do t = 1, num_tokens
@@ -786,8 +786,8 @@ contains
        end if
 
        output => gates%create_result([num_features, num_samples])
-       allocate(output%indices(4))
-       output%indices = [num_experts, num_features, num_tokens, 0]
+       allocate(output%int_meta1d(4))
+       output%int_meta1d = [num_experts, num_features, num_tokens, 0]
 
        do s = 1, num_samples
           do f = 1, num_features
@@ -851,7 +851,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: e, f, s, t
@@ -859,10 +859,10 @@ contains
     integer :: num_experts, num_features, num_tokens
     logical :: rank2
 
-    num_experts = this%indices(1)
-    num_features = this%indices(2)
-    num_tokens = this%indices(3)
-    rank2 = this%indices(4) .ne. 0
+    num_experts = this%int_meta1d(1)
+    num_features = this%int_meta1d(2)
+    num_tokens = this%int_meta1d(3)
+    rank2 = this%int_meta1d(4) .ne. 0
     output = 0._real32
 
     if(rank2)then
@@ -902,7 +902,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: e, f, s, t
@@ -910,10 +910,10 @@ contains
     integer :: num_experts, num_features, num_tokens
     logical :: rank2
 
-    num_experts = this%indices(1)
-    num_features = this%indices(2)
-    num_tokens = this%indices(3)
-    rank2 = this%indices(4) .ne. 0
+    num_experts = this%int_meta1d(1)
+    num_features = this%int_meta1d(2)
+    num_tokens = this%int_meta1d(3)
+    rank2 = this%int_meta1d(4) .ne. 0
     output = 0._real32
 
     if(rank2)then
@@ -952,7 +952,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: e, f, s, t
@@ -960,10 +960,10 @@ contains
     integer :: num_experts, num_features, num_tokens
     logical :: rank2
 
-    num_experts = this%indices(1)
-    num_features = this%indices(2)
-    num_tokens = this%indices(3)
-    rank2 = this%indices(4) .ne. 0
+    num_experts = this%int_meta1d(1)
+    num_features = this%int_meta1d(2)
+    num_tokens = this%int_meta1d(3)
+    rank2 = this%int_meta1d(4) .ne. 0
     output = 0._real32
 
     if(rank2)then
@@ -1003,7 +1003,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: e, f, s, t
@@ -1011,10 +1011,10 @@ contains
     integer :: num_experts, num_features, num_tokens
     logical :: rank2
 
-    num_experts = this%indices(1)
-    num_features = this%indices(2)
-    num_tokens = this%indices(3)
-    rank2 = this%indices(4) .ne. 0
+    num_experts = this%int_meta1d(1)
+    num_features = this%int_meta1d(2)
+    num_tokens = this%int_meta1d(3)
+    rank2 = this%int_meta1d(4) .ne. 0
     output = 0._real32
 
     if(rank2)then
@@ -1105,7 +1105,7 @@ contains
     !! Get partial derivative of swish activation (in-place version)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     real(real32), dimension(size(this%val,1), size(this%val,2)) :: exp_term
@@ -1179,7 +1179,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient
     real(real32), dimension(:,:), intent(out) :: output
     !! Gradient output
@@ -1297,7 +1297,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient
     real(real32), dimension(:,:), intent(out) :: output
     !! Gradient output
@@ -1345,7 +1345,7 @@ contains
        call stop_program("softmax_reverse_array: Unsupported dimension")
     end if
     output%val = temp_val
-    output%indices = [dim]
+    output%int_meta1d = [dim]
 
     output%value_partial_ok = .true.
     output%get_partial_left => get_partial_softmax_reverse_left
@@ -1372,8 +1372,8 @@ contains
     type(array_type), pointer :: sum_yg, sum_yu
     type(array_type), pointer :: ptr
 
-    sum_yg => sum(this%left_operand * this%right_operand, dim=this%indices(1))
-    sum_yu => sum(this%left_operand * upstream_grad, dim=this%indices(1))
+    sum_yg => sum(this%left_operand * this%right_operand, dim=this%int_meta1d(1))
+    sum_yu => sum(this%left_operand * upstream_grad, dim=this%int_meta1d(1))
 
     ptr => upstream_grad * (this%right_operand - sum_yg) - this%right_operand * sum_yu
     call output%assign_replacing_history(ptr)
@@ -1391,7 +1391,7 @@ contains
 
     ptr => ( &
          upstream_grad - &
-         sum(this%left_operand * upstream_grad, dim=this%indices(1)) &
+         sum(this%left_operand * upstream_grad, dim=this%int_meta1d(1)) &
     ) * this%left_operand
     call output%assign_replacing_history(ptr)
 
@@ -1401,14 +1401,14 @@ contains
     !! Get partial derivative of softmax reverse operation (in-place version)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: dim, i
-    real(real32), dimension(size(this%val,3-this%indices(1))) :: sum_yg
-    real(real32), dimension(size(this%val,3-this%indices(1))) :: sum_yu
+    real(real32), dimension(size(this%val,3-this%int_meta1d(1))) :: sum_yg
+    real(real32), dimension(size(this%val,3-this%int_meta1d(1))) :: sum_yu
 
-    dim = this%indices(1)
+    dim = this%int_meta1d(1)
     sum_yg = sum(this%left_operand%val * this%right_operand%val, dim=dim)
     sum_yu = sum(this%left_operand%val * upstream_grad, dim=dim)
 
@@ -1432,13 +1432,13 @@ contains
     !! Get partial derivative of softmax reverse operation (in-place version)
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: dim, i
-    real(real32), dimension(size(this%val,3-this%indices(1))) :: sum_yu
+    real(real32), dimension(size(this%val,3-this%int_meta1d(1))) :: sum_yu
 
-    dim = this%indices(1)
+    dim = this%int_meta1d(1)
     if(dim.eq.1)then
        sum_yu = sum(this%left_operand%val * upstream_grad, dim=dim)
        do concurrent(i=1:size(this%val,1))
