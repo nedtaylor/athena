@@ -104,12 +104,12 @@ endif()
 CPMAddPackage(
   NAME coreutils
   GITHUB_REPOSITORY nedtaylor/coreutils
-  GIT_TAG development
+  VERSION 0.3.0
 )
 CPMAddPackage(
   NAME diffstruc
   GITHUB_REPOSITORY nedtaylor/diffstruc
-  GIT_TAG development
+  VERSION 2.0.0
 )
 CPMAddPackage(
   NAME graphstruc

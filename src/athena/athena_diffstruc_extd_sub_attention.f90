@@ -54,14 +54,14 @@ contains
          qkv%val, num_heads, head_dim, causal, output%val &
     )
 
-    allocate(output%indices(4))
-    output%indices(1) = num_heads
-    output%indices(2) = head_dim
-    output%indices(3) = seq_len
+    allocate(output%int_meta1d(4))
+    output%int_meta1d(1) = num_heads
+    output%int_meta1d(2) = head_dim
+    output%int_meta1d(3) = seq_len
     if(causal)then
-       output%indices(4) = 1
+       output%int_meta1d(4) = 1
     else
-       output%indices(4) = 0
+       output%int_meta1d(4) = 0
     end if
 
     output%value_partial_ok = .true.
@@ -109,19 +109,19 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing the saved qkv operand and metadata
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient
     real(real32), dimension(:,:), intent(out) :: output
     !! Gradient with respect to qkv
 
-    if(.not.allocated(this%indices))then
+    if(.not.allocated(this%int_meta1d))then
        call stop_program( &
             "multihead_attention: missing attention metadata" &
        )
        output = 0._real32
        return
     end if
-    if(size(this%indices) .lt. 4)then
+    if(size(this%int_meta1d) .lt. 4)then
        call stop_program( &
             "multihead_attention: incomplete attention metadata" &
        )
@@ -131,8 +131,8 @@ contains
 
     call attention_backward( &
          this%left_operand%val, upstream_grad, &
-         this%indices(1), this%indices(2), &
-         this%indices(4) .ne. 0, output &
+         this%int_meta1d(1), this%int_meta1d(2), &
+         this%int_meta1d(4) .ne. 0, output &
     )
 
   end subroutine get_partial_multihead_attention_left_val
@@ -240,7 +240,7 @@ contains
     ! Arguments
     real(real32), dimension(:,:), intent(in) :: qkv
     !! Fused QKV tensor from the forward pass
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     !! Upstream gradient, [N, seq_len]
     integer, intent(in) :: num_heads
     !! Number of heads

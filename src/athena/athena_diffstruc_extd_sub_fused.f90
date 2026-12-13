@@ -40,8 +40,8 @@ contains
     nth = effective_threads(input)
 
     output => input%create_result()
-    allocate(output%indices(1))
-    output%indices(1) = dim
+    allocate(output%int_meta1d(1))
+    output%int_meta1d(1) = dim
 
     if(input%requires_grad .or. bias%requires_grad)then
        allocate(output%mask(size(input%val,1), size(input%val,2)))
@@ -145,8 +145,8 @@ contains
     nth = effective_threads(input)
 
     output => input%create_result()
-    allocate(output%indices(1))
-    output%indices(1) = dim
+    allocate(output%int_meta1d(1))
+    output%int_meta1d(1) = dim
 
     if(pre == 1 .and. post == 1)then
        !$omp parallel do schedule(static) num_threads(nth) &
@@ -306,7 +306,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, s, nth
@@ -354,7 +354,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, s, ib, iend, n_elem, nth
@@ -417,7 +417,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = 0._real32
@@ -433,7 +433,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, j, k, s, idx, nth
@@ -441,7 +441,7 @@ contains
     real(real32) :: accumulator
 
     call fused_layout( &
-         this%left_operand, this%right_operand, this%indices(1), &
+         this%left_operand, this%right_operand, this%int_meta1d(1), &
          pre, nchan, post &
     )
     output = 0._real32
@@ -580,7 +580,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: s
@@ -600,7 +600,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, s, ib, iend, nfeat, nsamp, nth
@@ -663,7 +663,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     output = 0._real32
@@ -679,7 +679,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:), intent(out) :: output
 
     integer :: i, j, k, s, idx, nsamp, nth
@@ -688,7 +688,7 @@ contains
     real(real32), dimension(:), allocatable :: dots
 
     call fused_layout( &
-         this%left_operand, this%right_operand, this%indices(1), &
+         this%left_operand, this%right_operand, this%int_meta1d(1), &
          pre, nchan, post &
     )
     output = 0._real32
