@@ -27,7 +27,7 @@ While Python-based frameworks dominate the machine learning ecosystem, their use
 
 Existing Fortran machine learning libraries such as [neural-fortran](https://github.com/modern-fortran/neural-fortran) [(Curcic, 2019)](#references) and [Fiats](https://github.com/BerkeleyLab/fiats) [(Rouson, 2025)](#references) provide efficient implementations of core neural network functionality for high-performance computing, but are generally focused on standard architectures and offer more limited support for the broader range of models used in scientific machine learning.
 
-athena addresses this by providing a fully extensible framework for building, training, and deploying modern neural networks directly in Fortran.
+athena addresses this by providing a fully extensible framework for developing, training, and deploying modern neural networks directly in Fortran.
 In particular, it supports a range of approaches that are becoming central in scientific applications, including:
 
 - Graph neural networks for atomistic systems and structured data
@@ -35,7 +35,7 @@ In particular, it supports a range of approaches that are becoming central in sc
 - Neural operators for learning mappings between functional spaces
 - Inverse design methods for optimising inputs to achieve target outputs
 
-The library is designed around abstract interfaces for core components—including layers, activations, optimisers, and loss functions—allowing new functionality to be added via external modules without modifying the core codebase, in line with SOLID design principles.
+The library is designed around abstract interfaces for core components (including layers, activations, optimisers, and loss functions), allowing new functionality to be added via external modules without modifying the core codebase, in line with SOLID design principles.
 It also provides native support for graph-structured data and integrates automatic differentiation within the framework, enabling flexible definition of custom computational graphs and training procedures without reliance on external tooling.
 
 By enabling end-to-end machine learning workflows in Fortran, athena removes the need for cross-language integration layers and is particularly suited to existing large-scale simulation codes in materials science, plasma physics, and computational fluid dynamics.
@@ -64,9 +64,6 @@ Tutorials and documentation are provided on the [docs](http://athena-fortran.rea
 
 Refer to the [API Documentation section](#api-documentation) later in this document to see how to access the API-specific documentation.
 
-> **_NOTE:_**
-The [wiki](https://github.com/nedtaylor/athena/wiki) still exists, but is outdated, no longer being updated, and will be deprecated in the future.
-
 Setup
 -----
 
@@ -91,6 +88,7 @@ The library has been developed and tested using the following compilers:
 - gfortran -- gcc 16.2.0
 - gfortran -- gcc 14.3.0
 - ifx -- IntelLLVM 2026.2.0
+- ifx -- IntelLLVM 2026.1.1
 - ifx -- IntelLLVM 2025.3.2
 - flang -- Flang 22.1.1
 - flang -- Flang 23.1.7
@@ -384,17 +382,6 @@ Code Coverage
 -------------
 
 Automated reporting on unit test code coverage in the README is achieved through utilising the [cmake-modules](https://github.com/rpavlik/cmake-modules) and [dynamic-badges-action](https://github.com/Schneegans/dynamic-badges-action?tab=readme-ov-file) projects.
-
-## New Repository Location
-
-This repository has been migrated from the University of Exeter GitLab to GitHub to facilitate community interaction and support.
-The latest version, updates, and collaboration now take place on this GitHub repository.
-
-**GitLab Repository (Archived):** https://git.exeter.ac.uk/hepplestone/athena
-
-## Why the Migration?
-
-It was decided that this project should be migrated to allow for better community support (i.e. allowing community users to raise issues). All information has been ported over where possible. Issues have not been migrated over, these can be found in the old repository. Releases prior to 1.2.0 have not been migrated over, but they can still be found as tags in this repository.
 
 ---
 

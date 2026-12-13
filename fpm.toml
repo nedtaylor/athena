@@ -3,7 +3,8 @@ version = "3.0.0"
 license = "MIT"
 author = "Ned Thaddeus Taylor"
 maintainer = "n.t.taylor@exeter.ac.uk"
-description = "A Fortran library for building, training and testing neural networks"
+description = "A Fortran library for developing, training, and deploying neural networks"
+copyright = "Copyright 2023-2026, athena contributors"
 
 [library]
 source-dir = "src"

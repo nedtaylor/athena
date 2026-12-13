@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-13
+
 ### Added
 - Added fused bias-plus-activation operations to speed up forward and backward passes for fully connected and 2D convolutional layers
 - Added layer container support in the form of block_layer_type, which allows for the construction of arbitrary layer sequences and sub-networks
