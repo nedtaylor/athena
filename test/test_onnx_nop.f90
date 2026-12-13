@@ -20,6 +20,8 @@ program test_onnx_nop
   call check_fixed_lno_roundtrip(input)
   call check_neural_operator_roundtrip(input)
   call check_orthogonal_nop_roundtrip(input)
+  call check_spectral_filter_roundtrip(input)
+  call check_orthogonal_attention_roundtrip(input)
 
 
 !-------------------------------------------------------------------------------
@@ -51,6 +53,8 @@ contains
     ))
     call compile_nop_network(network)
     output_ref = network%predict(input_batch)
+    call check_text_roundtrip( &
+         network, input_batch, output_ref, 'dynamic_lno')
 
     call write_onnx('test_dynamic_lno_model.json', network)
     imported_network = read_onnx('test_dynamic_lno_model.json', verbose=0)
@@ -86,6 +90,8 @@ contains
     ))
     call compile_nop_network(network)
     output_ref = network%predict(input_batch)
+    call check_text_roundtrip( &
+         network, input_batch, output_ref, 'fixed_lno')
 
     call write_onnx('test_fixed_lno_model.json', network)
     imported_network = read_onnx('test_fixed_lno_model.json', verbose=0)
@@ -120,6 +126,8 @@ contains
     ))
     call compile_nop_network(network)
     output_ref = network%predict(input_batch)
+    call check_text_roundtrip( &
+         network, input_batch, output_ref, 'neural_operator')
 
     call write_onnx('test_neural_operator_model.json', network)
     imported_network = read_onnx('test_neural_operator_model.json', verbose=0)
@@ -157,6 +165,8 @@ contains
     ))
     call compile_nop_network(network)
     output_ref = network%predict(input_batch)
+    call check_text_roundtrip( &
+         network, input_batch, output_ref, 'orthogonal_nop')
 
     call write_onnx('test_orthogonal_nop_model.json', network)
     imported_network = read_onnx('test_orthogonal_nop_model.json', verbose=0)
@@ -170,20 +180,25 @@ contains
   subroutine check_orthogonal_attention_roundtrip(input_batch)
     real(real32), intent(in) :: input_batch(:,:)
     type(network_type) :: network, imported_network
+    type(orthogonal_attention_layer_type) :: attn_layer
     real(real32), allocatable :: output_ref(:,:), output_new(:,:)
 
     write(*,'("Checking orthogonal_attention ONNX round-trip")')
 
-    call network%add(orthogonal_attention_layer_type( &
+    attn_layer = orthogonal_attention_layer_type( &
          num_inputs = num_inputs, &
          num_outputs = 9, &
          num_basis = 4, &
-         key_dim = 6, &
          use_bias = .true., &
          activation = 'leaky_relu' &
-    ))
+    )
+    attn_layer%params(2)%val(:,1) = &
+         [0.4_real32, -0.2_real32, 0.1_real32, -0.5_real32]
+    call network%add(attn_layer)
     call compile_nop_network(network)
     output_ref = network%predict(input_batch)
+    call check_text_roundtrip( &
+         network, input_batch, output_ref, 'orthogonal_attention')
 
     call write_onnx('test_orthogonal_attention_model.json', network)
     imported_network = read_onnx( &
@@ -211,6 +226,8 @@ contains
     ))
     call compile_nop_network(network)
     output_ref = network%predict(input_batch)
+    call check_text_roundtrip( &
+         network, input_batch, output_ref, 'spectral_filter')
 
     call write_onnx( &
          'test_spectral_filter_model_expanded.json', network, &
@@ -251,6 +268,28 @@ contains
   end subroutine build_nop_network
 
 !-------------------------------------------------------------------------------
+  subroutine check_text_roundtrip(net, input_batch, reference, label)
+    type(network_type), intent(inout) :: net
+    real(real32), intent(in) :: input_batch(:,:)
+    real(real32), intent(in) :: reference(:,:)
+    character(*), intent(in) :: label
+    type(network_type) :: text_net
+    real(real32), allocatable :: output(:,:)
+    character(256) :: file
+    integer :: unit
+
+    file = "test_"//trim(label)//"_text.txt"
+    call net%print(trim(file))
+    call text_net%read(trim(file))
+    call compile_nop_network(text_net)
+    output = text_net%predict(input_batch)
+    call require_close(output, reference, &
+         trim(label)//' text round-trip changed predictions')
+    open(newunit=unit, file=trim(file))
+    close(unit, status='delete')
+
+  end subroutine check_text_roundtrip
+
   subroutine compile_nop_network(net)
     type(network_type), intent(inout) :: net
 

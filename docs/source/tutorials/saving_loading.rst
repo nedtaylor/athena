@@ -14,7 +14,7 @@ Why Save Models?
 * **Resume training**: Continue from checkpoints
 * **Interoperability**: Export to ONNX for use with other frameworks
 
-Athena Native Format
+athena Native Format
 --------------------
 
 Saving a Model
@@ -162,7 +162,7 @@ Native Format Details
 File Structure
 ~~~~~~~~~~~~~~
 
-Athena saves models in a human-readable text format with the following structure:
+athena saves models in a human-readable text format with the following structure:
 
 .. code-block:: text
 
@@ -199,17 +199,125 @@ This format is:
 * **Complete**: All architecture and parameters preserved
 * **Editable**: Can be manually modified if needed (advanced use)
 
-Model Checkpointing
--------------------
+Binary Model State and Training Checkpoints
+-------------------------------------------
 
-athena does not currently have built-in checkpointing during training, but you can implement this manually by saving the model at desired intervals.
-It does, however, print out the current epoch, loss, and accuracy after ``batch_print_step`` batches during training, which can help monitor progress.
-This argument can be set when calling the ``train()`` method.
+athena provides PyTorch-style binary files for saving and restoring network
+state without the overhead of the human-readable native format. There are two
+variants:
+
+* **Model state** (``save_model_state`` / ``load_model_state``): the learnable
+  parameters plus persistent non-learnable layer buffers, such as the running
+  mean and variance of batch-normalisation layers. It contains no optimiser
+  state and no training metadata.
+* **Full training checkpoint** (``save_checkpoint`` / ``load_checkpoint``): the
+  model state plus the optimiser state and training metadata (epoch, batch
+  size, loss, accuracy, and metric history). A checkpoint is self-contained for
+  resuming training.
+
+Neither file type stores the network architecture. You must rebuild the same
+architecture, compile it, and then load the state. This mirrors the PyTorch
+``state_dict`` workflow and makes the files independent of layer construction
+code.
+
+The loaders validate the format header (magic, version, endianness marker and
+real32 size), the parameter count, the per-segment parameter layout (segment
+lengths, layer paths, parameter indices, layer types/subtypes and parameter
+shapes), and the buffer layout. Checkpoints additionally validate the
+optimiser type and state-array lengths. An incompatible file returns
+``ATHENA_MODEL_INCOMPATIBLE``; invalid content returns
+``ATHENA_MODEL_INVALID``; and I/O failures return ``ATHENA_MODEL_IO_ERROR``.
+
+.. note::
+
+   Only batch-normalisation running ``mean`` and ``variance`` buffers are
+   currently captured as persistent non-learnable state. Custom layers with
+   their own persistent state must save and restore that state themselves.
+
+.. note::
+
+   Calling ``compile()`` again after loading a checkpoint reinitialises the
+   optimiser state. Call ``compile()`` first, then load the checkpoint, and
+   avoid recompiling before resuming training.
+
+Saving and Loading Model State
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: fortran
+
+   type(network_type) :: net, restored
+
+   ! Build and compile the network (the architecture is not stored in the file)
+   call build_network(net)
+   call net%compile( &
+        optimiser=adam_optimiser_type(learning_rate=0.001_real32), &
+        loss_method="mse")
+
+   ! Train the network...
+
+   call net%save_model_state(file="model_state.bin")
+
+   ! Later: rebuild the identical architecture and compile before loading
+   call build_network(restored)
+   call restored%compile( &
+        optimiser=adam_optimiser_type(learning_rate=0.001_real32), &
+        loss_method="mse")
+   call restored%load_model_state(file="model_state.bin")
+
+   ! restored now has the trained parameters and batchnorm running statistics
+
+Saving, Loading and Resuming a Full Checkpoint
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: fortran
+
+   type(network_type) :: net, resumed
+
+   call build_network(net)
+   call net%compile( &
+        optimiser=adam_optimiser_type(learning_rate=0.001_real32), &
+        loss_method="mse", accuracy_method="mse", &
+        metrics=["loss", "accuracy"], batch_size=32)
+
+   call net%train(train_data, train_labels, num_epochs=10)
+
+   call net%save_checkpoint(file="checkpoint.bin")
+
+   ! Resume on a freshly rebuilt network: rebuild -> compile -> load -> train
+   call build_network(resumed)
+   call resumed%compile( &
+        optimiser=adam_optimiser_type(learning_rate=0.001_real32), &
+        loss_method="mse", accuracy_method="mse", &
+        metrics=["loss", "accuracy"], batch_size=32)
+   call resumed%load_checkpoint(file="checkpoint.bin")
+
+   ! num_epochs now means additional epochs beyond the loaded epoch.
+   call resumed%train(train_data, train_labels, num_epochs=10)
+
+The checkpoint restores the epoch, batch size, loss, accuracy, metric history,
+optimiser scalar settings, regulariser, learning-rate decay, clipping settings
+and optimiser state arrays. Loss/accuracy function choices, the network name,
+random-number-generator state and the architecture are not stored.
+
+.. note::
+
+   The optimiser configured in the rebuilt network must match the optimiser
+   type stored in the checkpoint (for example, an Adam checkpoint cannot be
+   loaded into a network compiled with SGD). Custom optimisers are not
+   supported by checkpoint I/O and return ``ATHENA_MODEL_INVALID``.
+
+A complete runnable example is available in
+:git:`example/checkpoint/src/main.f90`.
+Run it with:
+
+.. code-block:: bash
+
+   fpm run --example checkpoint
 
 ONNX Interoperability
 ----------------------
 
-Athena supports exporting to and importing from ONNX (Open Neural Network Exchange) format for interoperability with other frameworks like PyTorch, TensorFlow, and more.
+athena supports exporting to and importing from ONNX (Open Neural Network Exchange) format for interoperability with other frameworks like PyTorch, TensorFlow, and more.
 Currently, this uses the human-readable .json-like format, so does not provide the binary efficiency benefits of standard ONNX files.
 
 An example of writing and reading ONNX models can be found :git:`here<example/onnx/src/main.f90>`.
@@ -357,12 +465,14 @@ ONNX Compatibility
   * Duvenaud-style graph convolution
   * Kipf-style graph convolution
 * Neural operators
+* Multi-head self-attention (Transformer ``Attention`` operator, opset 23+)
 
 **Limitations:**
 
 * Some athena-specific features may not translate to ONNX
 * Graph-based layers (message passing) have limited ONNX support
 * Neural operators can be imported and exported by athena, but currently not supported by other frameworks
+* Mixture-of-experts router and combine layers are not currently exportable to ONNX
 
 Safety and Reliability
 ----------------------
@@ -413,8 +523,8 @@ Meanwhile, minor version updates (e.g., 1.0 to 1.1) should maintain compatibilit
 ONNX Version Issues
 ~~~~~~~~~~~~~~~~~~~
 
-* Athena exports to ONNX IR version 8
-* Ensure target framework supports this version
+* athena declares ONNX opset **28** in exported models (it still writes IR version 8)
+* Ensure the target framework supports opset 28, or the ``Attention`` operator at opset 23+ for attention models
 * Some frameworks may need ONNX model conversion
 
 Next Steps

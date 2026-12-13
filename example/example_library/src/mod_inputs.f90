@@ -4,7 +4,7 @@
 !!! Code part of the ARTEMIS group
 !!!#############################################################################
 module inputs
-  use coreutils, only: real32, icount, flagmaker, file_check, to_lower
+  use coreutils, only: real32, icount, flagmaker, file_check, to_lower, to_string
   use constants_mnist, only: ierror
   implicit none
 
@@ -57,8 +57,8 @@ module inputs
 
   real(real32) :: bn_gamma, bn_beta  ! batch normalisation learning features
 
-  integer :: pool_kernel_size    ! pooling size (assume square)
-  integer :: pool_stride         ! pooling stride
+  integer, allocatable, dimension(:) :: pool_kernel_size    ! pooling size
+  integer, allocatable, dimension(:) :: pool_stride         ! pooling stride
   character(:), allocatable :: pool_normalisation  ! normalise output of pooling
 
   integer, allocatable, dimension(:) :: fc_num_hidden  ! number of fully connected hidden layers
@@ -173,8 +173,6 @@ contains
     cv_block_size = 5
     cv_keep_prob = 1._real32
 
-    pool_kernel_size = 2
-    pool_stride = 2
     pool_normalisation = "sum"
 
     fc_activation_function = "relu"
@@ -310,11 +308,14 @@ contains
     real(real32) ::  keep_prob
     real(real32) :: activation_scale
 
+    integer :: itmp1
     real(real32) :: learning_rate      ! rate of learning (larger = faster)
     real(real32) :: l1_lambda, l2_lambda  ! l1 and l2 regularisation parameters
     real(real32) :: momentum, beta1, beta2, epsilon
     character(512) :: hidden_layers
     character(512) :: dataset_dir
+    real(real32) :: clip_min, clip_max, clip_norm
+    integer, dimension(3) :: kernel_size, stride
 
     integer :: num_metrics
     real(real32), dimension(2) :: threshold
@@ -330,8 +331,6 @@ contains
     character(20) :: kernel_initialiser
     character(20) :: bias_initialiser
     character(20) :: weight_initialiser
-    character(64) :: clip_min, clip_max, clip_norm
-    character(512) :: kernel_size, stride
     character(20) :: activation_function
 
     character(*), intent(inout) :: file_name
@@ -404,7 +403,9 @@ contains
     metrics = 'accuracy'
 !!! ADD weight_decay (L2 penalty for AdamW)
 
-    clip_min = ""; clip_max = ""; clip_norm = ""
+    clip_min = -1._real32
+    clip_max = -1._real32
+    clip_norm = -1._real32
     read(unit,NML=training,iostat=Reason,iomsg=message)
     if(.not.is_iostat_end(Reason).and.Reason.ne.0)then
        write(0,'("ERROR: Unexpected keyword found input file TRAINING card")')
@@ -454,7 +455,7 @@ contains
     bias_initialiser    = "zeros"
     activation_function = "none"
     activation_scale = 1._real32
-    kernel_size = ""; stride = ""
+    kernel_size = -1; stride = -1
     read(unit,NML=convolution,iostat=Reason,iomsg=message)
     if(.not.is_iostat_end(Reason).and.Reason.ne.0)then
        write(0,'("ERROR: Unexpected keyword found input file CONVOLUTION &
@@ -462,8 +463,21 @@ contains
        stop trim(message)
     end if
 
-    if(trim(kernel_size).ne."") call get_list(kernel_size, cv_kernel_size, cv_num_filters)
-    if(trim(stride).ne."") call get_list(stride, cv_stride, cv_num_filters)
+    itmp1 = count(kernel_size.gt.0)
+    if(itmp1.gt.0)then
+       allocate(cv_kernel_size(itmp1))
+       cv_kernel_size = kernel_size(:itmp1)
+    else
+       allocate(cv_kernel_size(1), source=3)
+    end if
+    itmp1 = count(stride.gt.0)
+    if(itmp1.gt.0)then
+       allocate(cv_stride(itmp1))
+       cv_stride = stride(:itmp1)
+    else
+       allocate(cv_stride(1), source=1)
+    end if
+
     cv_num_filters = num_filters
     cv_activation_scale    = activation_scale
     cv_activation_function = to_lower(activation_function)
@@ -508,15 +522,28 @@ contains
 ! read pooling namelist
 !-------------------------------------------------------------------------------
     normalisation="none"
-    kernel_size = ""; stride = ""
+    kernel_size = -1; stride = -1
     read(unit,NML=pooling,iostat=Reason,iomsg=message)
     if(.not.is_iostat_end(Reason).and.Reason.ne.0)then
        write(0,'("ERROR: Unexpected keyword found input file POOLING card")')
        stop trim(message)
     end if
 
-    if(trim(kernel_size).ne."") read(kernel_size,*) pool_kernel_size
-    if(trim(stride).ne."") read(stride,*) pool_stride
+
+    itmp1 = count(kernel_size.gt.0)
+    if(itmp1.gt.0)then
+       allocate(pool_kernel_size(itmp1))
+       pool_kernel_size = kernel_size(:itmp1)
+    else
+       allocate(pool_kernel_size(1), source=2)
+    end if
+    itmp1 = count(stride.gt.0)
+    if(itmp1.gt.0)then
+       allocate(pool_stride(itmp1))
+       pool_stride = stride(:itmp1)
+    else
+       allocate(pool_stride(1), source=2)
+    end if
     !! handle pooling normalisation
     !!--------------------------------------------------------------------------
     !! none
@@ -693,9 +720,21 @@ contains
             &not known"
        stop "Exiting..."
     end select
-    clip_min_value = trim(clip_min)
-    clip_max_value = trim(clip_max)
-    clip_norm_value = trim(clip_norm)
+    if(abs(clip_min + 1._real32).gt.1.E-6_real32)then
+       clip_min_value = to_string(clip_min, 3)
+    else
+       clip_min_value = ""
+    end if
+    if(abs(clip_max + 1._real32).gt.1.E-6_real32)then
+       clip_max_value = to_string(clip_max, 3)
+    else
+       clip_max_value = ""
+    end if
+    if(abs(clip_norm + 1._real32).gt.1.E-6_real32)then
+       clip_norm_value = to_string(clip_norm, 3)
+    else
+       clip_norm_value = ""
+    end if
 
 
 !-------------------------------------------------------------------------------

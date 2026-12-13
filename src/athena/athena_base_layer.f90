@@ -47,6 +47,10 @@ module athena__base_layer
      !! Rank of output data
      logical :: inference = .false.
      !! Inference mode
+     logical :: serialisable = .true.
+     !! Whether the layer is serialisable (i.e. can be saved to a file)
+     logical :: onnx_exportable = .false.
+     !! Whether a custom layer can be exported to ONNX
      logical :: use_graph_input = .false.
      !! Use graph input
      logical :: use_graph_output = .false.
@@ -71,6 +75,8 @@ module athena__base_layer
      !! Set the input shape of the layer
      procedure, pass(this) :: get_num_params => get_num_params_base
      !! Get the number of parameters in the layer
+     procedure, pass(this) :: is_serialisable => is_serialisable_base
+     !! Return whether the layer is serialisable (i.e. can be saved to a file)
      procedure, pass(this) :: print => print_base
      !! Print the layer to a file with additional information
      procedure, pass(this) :: print_to_unit => print_to_unit_base
@@ -89,9 +95,11 @@ module athena__base_layer
 
      procedure, pass(this) :: nullify_graph => nullify_graph_base
      !! Nullify the forward pass data of the layer to free memory
+     procedure, pass(this) :: discard_history => discard_history_base
+     !! Release the expression history retained by the layer output
+     procedure, pass(this) :: reset_state => reset_state_base
+     !! Reset any persistent runtime state held by the layer
 
-
-     !! Forward pass of layer using derived array_type
      procedure(read_layer), deferred, pass(this) :: read
      !! Read layer from file
      procedure, pass(this) :: build_from_onnx => build_from_onnx_base
@@ -100,12 +108,25 @@ module athena__base_layer
      !! Set the graph structure of the input data !! this is adjacency and edge weighting
      procedure, pass(this) :: emit_onnx_nodes => emit_onnx_nodes_base
      !! Emit ONNX JSON nodes for this layer (format-aware and polymorphic)
+     procedure, pass(this) :: supports_onnx_export => &
+          supports_onnx_export_base
+     !! Return whether this layer can participate in ONNX export
+     procedure, pass(this) :: export_onnx_layer => export_onnx_layer_base
+     !! Emit ONNX nodes for a custom layer
      procedure, pass(this) :: emit_onnx_graph_inputs => &
           emit_onnx_graph_inputs_base
      !! Emit graph input tensor declarations for this layer
   end type base_layer_type
 
   interface
+     pure module function is_serialisable_base(this) result(serialisable)
+       !! Check if the layer is serialisable (i.e. can be saved to a file)
+       class(base_layer_type), intent(in) :: this
+       !! Instance of the layer
+       logical :: serialisable
+       !! Whether the layer is serialisable
+     end function is_serialisable_base
+
      module subroutine print_base(this, file, unit, print_header_footer)
        !! Print the layer to a file with additional information
        class(base_layer_type), intent(in) :: this
@@ -192,7 +213,7 @@ module athena__base_layer
   interface
      module subroutine forward_base(this, input)
        !! Forward pass of layer
-       class(base_layer_type), intent(inout) :: this
+       class(base_layer_type), intent(inout), target :: this
        !! Instance of the layer
        class(array_type), dimension(:,:), intent(in) :: input
        !! Input data
@@ -221,6 +242,18 @@ module athena__base_layer
        class(base_layer_type), intent(inout) :: this
        !! Instance of the layer
      end subroutine nullify_graph_base
+
+     module subroutine discard_history_base(this)
+       !! Release the expression history retained by the layer output
+       class(base_layer_type), intent(inout) :: this
+       !! Instance of the layer
+     end subroutine discard_history_base
+
+     module subroutine reset_state_base(this)
+       !! Reset any persistent runtime state held by the layer
+       class(base_layer_type), intent(inout) :: this
+       !! Instance of the layer
+     end subroutine reset_state_base
   end interface
 
   interface
@@ -283,6 +316,49 @@ module athena__base_layer
        !! 1 = ONNX athena abstract format (default)
        !! 2 = ONNX expanded format
      end subroutine emit_onnx_nodes_base
+
+     pure module function supports_onnx_export_base(this) result(supported)
+       !! Return whether this layer can participate in ONNX export
+       class(base_layer_type), intent(in) :: this
+       !! Instance of the layer
+       logical :: supported
+       !! Whether the layer is exportable
+     end function supports_onnx_export_base
+
+     module subroutine export_onnx_layer_base( &
+          this, prefix, input_names, &
+          nodes, num_nodes, max_nodes, &
+          inits, num_inits, max_inits, &
+          status, errmsg, format, is_last_layer &
+     )
+       !! Emit ONNX nodes for a custom layer
+       class(base_layer_type), intent(in) :: this
+       !! Instance of the layer
+       character(*), intent(in) :: prefix
+       !! Node name prefix (e.g. "node_2")
+       character(*), dimension(:), intent(in) :: input_names
+       !! Fully-qualified upstream tensor names
+       type(onnx_node_type), intent(inout), dimension(:) :: nodes
+       !! Accumulator for ONNX nodes
+       integer, intent(inout) :: num_nodes
+       !! Current number of nodes
+       integer, intent(in) :: max_nodes
+       !! Maximum capacity
+       type(onnx_initialiser_type), intent(inout), dimension(:) :: inits
+       !! Accumulator for ONNX initialisers
+       integer, intent(inout) :: num_inits
+       !! Current number of initialisers
+       integer, intent(in) :: max_inits
+       !! Maximum capacity
+       integer, optional, intent(out) :: status
+       !! Export status (ATHENA_ONNX_* constant)
+       character(*), optional, intent(out) :: errmsg
+       !! Export error message
+       integer, optional, intent(in) :: format
+       !! Export format selector
+       logical, optional, intent(in) :: is_last_layer
+       !! Whether this is the last non-input layer
+     end subroutine export_onnx_layer_base
 
      module subroutine emit_onnx_graph_inputs_base( &
           this, prefix, &
@@ -469,6 +545,8 @@ module athena__base_layer
      !! Get parameter gradients of layer
      procedure, pass(this) :: set_gradients => set_gradients
      !! Set learnable parameters of layer
+     procedure, pass(this) :: reset_gradients => reset_gradients_learnable
+     !! Reset parameter gradients of layer
 
      procedure, pass(this) :: reduce => reduce_learnable
      !! Merge another learnable layer into this one
@@ -530,6 +608,12 @@ module athena__base_layer
        real(real32), dimension(..), intent(in) :: gradients
        !! Learnable parameters
      end subroutine set_gradients
+
+     module subroutine reset_gradients_learnable(this)
+       !! Reset parameter gradients of layer
+       class(learnable_layer_type), intent(inout) :: this
+       !! Instance of the layer
+     end subroutine reset_gradients_learnable
   end interface
 
   type, abstract, extends(learnable_layer_type) :: conv_layer_type
@@ -539,14 +623,10 @@ module athena__base_layer
      !! Number of filters
      integer, allocatable, dimension(:) :: knl, stp, dil
      !! Kernel, stride, and dilation sizes
-     real(real32), pointer :: bias(:) => null()
-     !! Bias pointer
      class(pad_layer_type), allocatable :: pad_layer
      !! Optional preprocess padding layer
      class(array_type), allocatable :: di_padded
      !! Padded input gradients
-     type(array_type), dimension(2) :: z
-     !! Temporary arrays for forward propagation
    contains
      procedure, pass(this) :: get_num_params => get_num_params_conv
      !! Get the number of parameters in the layer

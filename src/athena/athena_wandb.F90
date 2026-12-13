@@ -1,5 +1,5 @@
 module athena_wandb
-  !! Athena interface to Weights & Biases (wandb) experiment tracking.
+  !! athena interface to Weights & Biases (wandb) experiment tracking.
   !!
   !! This module re-exports the full public API of the `wf` (wandb-fortran)
   !! package so that user code only needs a single `use athena_wandb`.

@@ -71,16 +71,45 @@ find_package(Git REQUIRED)
 set(GIT_EXECUTABLE "${GIT_EXECUTABLE}" CACHE FILEPATH "Path to git executable" FORCE)
 include(cmake/CPM.cmake)
 
+# Performance options forwarded to the diffstruc dependency. Deterministic
+# blocked reductions are always enabled; OpenMP is what threads them.
+# Both options default to ON but fall back gracefully when the dependency is
+# unavailable, so a plain CMake build does not require BLAS or OpenMP.
+option(ATHENA_USE_BLAS "Use BLAS in diffstruc when available" ON)
+option(ATHENA_USE_OPENMP "Enable OpenMP in athena and diffstruc when available" ON)
+
+find_package(BLAS QUIET)
+find_package(OpenMP QUIET)
+
+if(ATHENA_USE_BLAS AND BLAS_FOUND)
+  set(USE_BLAS ON CACHE BOOL "Use BLAS in diffstruc" FORCE)
+else()
+  if(ATHENA_USE_BLAS)
+    message(WARNING "BLAS not found; building diffstruc with generic kernels")
+  endif()
+  set(USE_BLAS OFF CACHE BOOL "Use BLAS in diffstruc" FORCE)
+  set(ATHENA_USE_BLAS OFF CACHE BOOL "Use BLAS in diffstruc when available" FORCE)
+endif()
+if(ATHENA_USE_OPENMP AND OpenMP_Fortran_FOUND)
+  set(USE_OPENMP ON CACHE BOOL "Use OpenMP in diffstruc" FORCE)
+else()
+  if(ATHENA_USE_OPENMP)
+    message(WARNING "OpenMP Fortran support not found; building serially")
+  endif()
+  set(USE_OPENMP OFF CACHE BOOL "Use OpenMP in diffstruc" FORCE)
+  set(ATHENA_USE_OPENMP OFF CACHE BOOL "Enable OpenMP in athena and diffstruc" FORCE)
+endif()
+
 # add dependencies
 CPMAddPackage(
   NAME coreutils
-  VERSION 0.1.0
   GITHUB_REPOSITORY nedtaylor/coreutils
+  VERSION 0.3.0
 )
 CPMAddPackage(
   NAME diffstruc
-  VERSION 1.2.0
   GITHUB_REPOSITORY nedtaylor/diffstruc
+  VERSION 2.0.0
 )
 CPMAddPackage(
   NAME graphstruc
@@ -183,6 +212,15 @@ elseif (CMAKE_Fortran_COMPILER MATCHES ".*nag.*")
     set(MEMFLAGS -mcmodel=large)
     set(OPTIMFLAGS -O3)
     set(FASTFLAGS -Ofast)
+elseif (CMAKE_Fortran_COMPILER MATCHES ".*flang.*")
+    message(STATUS "Using flang compiler")
+    set(PPFLAGS -cpp)
+    set(MPFLAGS -fopenmp)
+    set(WARNFLAGS -Wall)
+    set(DEVFLAGS -g -O0)
+    set(DEBUGFLAGS -g)
+    set(OPTIMFLAGS -O3)
+    set(FASTFLAGS -O3)
 elseif (CMAKE_Fortran_COMPILER MATCHES ".*ifort.*" OR CMAKE_Fortran_COMPILER MATCHES ".*ifx.*")
     message(STATUS "Using intel compiler")
     set(PPFLAGS -fpp)
@@ -191,8 +229,8 @@ elseif (CMAKE_Fortran_COMPILER MATCHES ".*ifort.*" OR CMAKE_Fortran_COMPILER MAT
     set(DEVFLAGS -check all -warn)
     set(DEBUGFLAGS -check all -fpe0 -warn -tracekback -debug extended)
     set(MEMFLAGS -mcmodel=large)
-    set(OPTIMFLAGS -O3)
-    set(FASTFLAGS -Ofast)
+    set(OPTIMFLAGS -O3 -xHost)
+    set(FASTFLAGS -Ofast -xHost)
 else()
     # Code for other Fortran compilers
     message(STATUS "Using a different Fortran compiler")
@@ -213,6 +251,14 @@ set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} ${PPFLAGS}")
 
 # create the library
 add_library(${PROJECT_NAME} STATIC ${ALL_SOURCES})
+
+# athena's own !$omp directives (SIMD and the opt-in conv sample loop) need the
+# OpenMP compile flag as well; the dependency only provides the runtime.
+if(ATHENA_USE_OPENMP)
+  target_link_libraries(${PROJECT_NAME} OpenMP::OpenMP_Fortran)
+  message(STATUS "athena OpenMP enabled")
+endif()
+
 set(MODULE_DIR ${CMAKE_BUILD_PREFIX}/mod)
 set_target_properties(${PROJECT_NAME} PROPERTIES Fortran_MODULE_DIRECTORY ${MODULE_DIR})
 

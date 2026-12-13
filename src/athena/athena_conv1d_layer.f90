@@ -26,7 +26,8 @@ module athena__conv1d_layer
   !!
   !! Shape: \((W, C_{in}) \rightarrow (W', C_{out})\)
   use coreutils, only: real32, stop_program
-  use athena__base_layer, only: conv_layer_type, base_layer_type
+  use athena__base_layer, only: conv_layer_type, base_layer_type, &
+       learnable_layer_type
   use athena__pad1d_layer, only: pad1d_layer_type
   use athena__misc_types, only: base_actv_type, base_init_type, &
        onnx_node_type, onnx_initialiser_type, onnx_tensor_type
@@ -48,6 +49,15 @@ module athena__conv1d_layer
      !! Set hyperparameters for 1D convolutional layer
      procedure, pass(this) :: read => read_conv1d
      !! Read 1D convolutional layer from file
+     procedure, pass(this) :: build_from_onnx => build_from_onnx_conv1d
+     !! Build 1D convolutional layer from ONNX node
+
+#ifdef __INTEL_LLVM_COMPILER
+     procedure, pass(this) :: reduce => reduce_conv1d
+     !! Merge another 1D convolutional layer into this one
+     procedure :: add_t_t => add_conv1d
+     !! Add two 1D convolutional layers
+#endif
 
      procedure, pass(this) :: forward => forward_conv1d
      !! Forward propagation derived type handler
@@ -110,12 +120,88 @@ contains
     if(allocated(this%input_shape)) deallocate(this%input_shape)
     if(allocated(this%output)) deallocate(this%output)
     if(allocated(this%pad_layer)) deallocate(this%pad_layer)
-    if(this%z(1)%allocated) call this%z(1)%deallocate()
-    if(this%z(2)%allocated) call this%z(2)%deallocate()
 
   end subroutine finalise_conv1d
 !###############################################################################
 
+#ifdef __INTEL_LLVM_COMPILER
+!###############################################################################
+  subroutine reduce_conv1d(this, input)
+    !! Merge two 1D convolutional layers via parameter summation
+    implicit none
+
+    class(conv1d_layer_type), intent(inout) :: this
+    class(learnable_layer_type), intent(in) :: input
+
+    real(real32), allocatable :: params(:), gradients(:)
+
+    select type(input)
+    type is (conv1d_layer_type)
+       params = this%get_params() + input%get_params()
+       call this%set_params(params)
+
+       gradients = this%get_gradients() + input%get_gradients()
+       call this%set_gradients(gradients)
+    class default
+       call stop_program("reduce_conv1d: incompatible layer type")
+    end select
+
+  end subroutine reduce_conv1d
+!###############################################################################
+
+
+!###############################################################################
+  function add_conv1d(a, b) result(output)
+    !! Add two 1D convolutional layers without whole-object allocatable copy
+    implicit none
+
+    class(conv1d_layer_type), intent(in) :: a
+    class(learnable_layer_type), intent(in) :: b
+    class(learnable_layer_type), allocatable :: output
+
+    type(conv1d_layer_type) :: layer
+    character(len=20) :: padding
+    real(real32), allocatable :: params(:), gradients(:)
+
+    select type(b)
+    type is (conv1d_layer_type)
+       padding = 'valid'
+       if(allocated(a%pad_layer)) padding = a%pad_layer%method
+
+       call layer%set_hyperparams( &
+            num_filters = a%num_filters, &
+            kernel_size = a%knl, stride = a%stp, dilation = a%dil, &
+            padding = padding, &
+            use_bias = a%use_bias, &
+            activation = a%activation, &
+            kernel_initialiser = a%kernel_init, &
+            bias_initialiser = a%bias_init &
+       )
+
+       if(allocated(a%input_shape)) call layer%init(a%input_shape)
+
+       params = a%get_params() + b%get_params()
+       call layer%set_params(params)
+
+       gradients = a%get_gradients() + b%get_gradients()
+       call layer%set_gradients(gradients)
+
+       layer%id = a%id
+       layer%inference = a%inference
+       layer%use_graph_input = a%use_graph_input
+       layer%use_graph_output = a%use_graph_output
+       layer%subtype = a%subtype
+       layer%serialisable = a%serialisable
+       layer%onnx_exportable = a%onnx_exportable
+
+       allocate(output, source=layer)
+    class default
+       call stop_program("add_conv1d: incompatible layer type")
+    end select
+
+  end function add_conv1d
+!###############################################################################
+#endif
 
 !##############################################################################!
 ! * * * * * * * * * * * * * * * * * * *  * * * * * * * * * * * * * * * * * * * !
@@ -161,11 +247,11 @@ contains
     !! Instance of the 1D convolutional layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
     integer :: num_filters_
     !! Number of filters
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Use bias
     character(len=10) :: activation_function_ = "none"
     !! Activation function
@@ -178,12 +264,14 @@ contains
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 
@@ -311,6 +399,7 @@ contains
     !! Set hyperparameters for 1D convolutional layer
     use athena__activation,  only: activation_setup
     use athena__initialiser, only: get_default_initialiser, initialiser_setup
+    use athena__initialiser_data, only: data_init_type
     use coreutils, only: to_lower
     implicit none
 
@@ -375,7 +464,18 @@ contains
        buffer = get_default_initialiser(this%activation%name)
        this%kernel_init = initialiser_setup(buffer)
     else
-       allocate(this%kernel_init, source=kernel_initialiser)
+       select type(init_in => kernel_initialiser)
+       class is(data_init_type)
+          allocate(data_init_type :: this%kernel_init)
+          select type(init_out => this%kernel_init)
+          type is(data_init_type)
+             init_out%name = init_in%name
+             allocate(init_out%data(size(init_in%data)))
+             init_out%data = init_in%data
+          end select
+       class default
+          allocate(this%kernel_init, source=kernel_initialiser)
+       end select
     end if
     if(allocated(this%bias_init)) deallocate(this%bias_init)
     if(.not.allocated(bias_initialiser))then
@@ -385,7 +485,18 @@ contains
        )
        this%bias_init = initialiser_setup(buffer)
     else
-       allocate(this%bias_init, source=bias_initialiser)
+       select type(init_in => bias_initialiser)
+       class is(data_init_type)
+          allocate(data_init_type :: this%bias_init)
+          select type(init_out => this%bias_init)
+          type is(data_init_type)
+             init_out%name = init_in%name
+             allocate(init_out%data(size(init_in%data)))
+             init_out%data = init_in%data
+          end select
+       class default
+          allocate(this%bias_init, source=bias_initialiser)
+       end select
     end if
     if(present(verbose))then
        if(abs(verbose).gt.0)then
@@ -673,7 +784,8 @@ contains
     !! Attribute value
     class(base_actv_type), allocatable :: activation
     !! Activation function
-    class(base_init_type), allocatable :: kernel_initialiser, bias_initialiser
+    class(base_init_type), allocatable :: no_initialiser
+    !! Placeholder used to request default initialisers
 
     ! Set default values
     padding = 0
@@ -751,11 +863,6 @@ contains
        return
     end if
 
-    kernel_initialiser = data_init_type( data = initialisers(weight_idx)%data )
-    if(use_bias)then
-       bias_initialiser = data_init_type( data = initialisers(bias_idx)%data )
-    end if
-
     activation = activation_setup("none")
     call this%set_hyperparams( &
          num_filters = num_filters, &
@@ -765,9 +872,31 @@ contains
          use_bias = use_bias, &
          activation = activation, &
          verbose = verbose, &
-         kernel_initialiser = kernel_initialiser, &
-         bias_initialiser = bias_initialiser &
+         kernel_initialiser = no_initialiser, &
+         bias_initialiser = no_initialiser &
     )
+    call assign_data_initialiser( &
+         this%kernel_init, initialisers(weight_idx)%data)
+    if(use_bias)then
+       call assign_data_initialiser( &
+            this%bias_init, initialisers(bias_idx)%data)
+    end if
+
+  contains
+
+    subroutine assign_data_initialiser(dest, data)
+      class(base_init_type), allocatable, intent(inout) :: dest
+      real(real32), dimension(:), intent(in) :: data
+
+      if(allocated(dest)) deallocate(dest)
+      allocate(data_init_type :: dest)
+      select type(init => dest)
+      type is(data_init_type)
+         init%name = "data"
+         allocate(init%data(size(data)))
+         init%data = data
+      end select
+    end subroutine assign_data_initialiser
 
   end subroutine build_from_onnx_conv1d
 !###############################################################################
@@ -784,7 +913,7 @@ contains
     implicit none
 
     ! Arguments
-    class(conv1d_layer_type), intent(inout) :: this
+    class(conv1d_layer_type), intent(inout), target :: this
     !! Instance of the 1D convolutional layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -805,22 +934,15 @@ contains
     case default
        ptr => conv1d(input(1,1), this%params(1), this%stp(1), this%dil(1))
     end select
-    call this%z(1)%zero_grad()
-    call this%z(1)%assign_and_deallocate_source(ptr)
-    this%z(1)%is_temporary = .false.
-    ptr => add_bias(this%z(1), this%params(2), dim=2, dim_act_on_shape=.true.)
+    ptr => add_bias(ptr, this%params(2), dim=2, dim_act_on_shape=.true.)
 
     ! Apply activation function to activation
     !---------------------------------------------------------------------------
-    call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .eq. "none")then
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+    if(this%activation%is_none)then
+       call this%output(1,1)%assign_replacing_history(ptr)
     else
-       call this%z(2)%zero_grad()
-       call this%z(2)%assign_and_deallocate_source(ptr)
-       this%z(2)%is_temporary = .false.
-       ptr => this%activation%apply(this%z(2))
-       call this%output(1,1)%assign_and_deallocate_source(ptr)
+       ptr => this%activation%apply(ptr)
+       call this%output(1,1)%assign_replacing_history(ptr)
     end if
     this%output(1,1)%is_temporary = .false.
 

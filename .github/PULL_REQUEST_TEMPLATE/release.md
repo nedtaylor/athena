@@ -16,6 +16,7 @@ The release includes bug fixes, improvements, and new features stabilised during
 * [ ] `CHANGELOG` updated
 * [ ] Release date added to changelog
 * [ ] Version string updated in source files (if applicable)
+* [ ] Copyright year updated in fpm.toml and LICENSE (if applicable)
 
 ### Documentation
 

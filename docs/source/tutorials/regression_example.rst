@@ -237,7 +237,7 @@ This gives you full control over each training step.
 
 .. rubric:: :h3style:`Using array_type`
 
-Athena uses ``array_type`` for internal computations.
+athena uses ``array_type`` for internal computations.
 For simple networks, this never needs to be exposed.
 However, if you need to prepare data in ``array_type``, here's how:
 

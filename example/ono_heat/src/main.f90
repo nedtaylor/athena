@@ -24,8 +24,8 @@ program orthogonal_neural_operator_heat
   !!
   !! ## Reference
   !!
-  !! Luo et al., "Improved Operator Learning by Orthogonal Attention",
-  !! arXiv:2310.12487v4, 2024.
+  !! Xiao et al., "Improved Operator Learning by Orthogonal Attention",
+  !! arXiv:2310.12487v4, 2023.
   use athena
   use coreutils, only: real32
   use constants_mnist, only: pi

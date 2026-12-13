@@ -6,7 +6,7 @@ module athena__onnx_utils
   !! write_onnx procedure and layer-specific emit_onnx_nodes overrides.
   use coreutils, only: real32, to_lower
   use athena__misc_types, only: onnx_node_type, onnx_initialiser_type, &
-       onnx_tensor_type, onnx_attribute_type
+       onnx_tensor_type, onnx_attribute_type, base_actv_type
   use athena__base_layer, only: base_layer_type, learnable_layer_type
   implicit none
 
@@ -14,12 +14,14 @@ module athena__onnx_utils
 
   public :: emit_node
   public :: emit_squeeze_node
+  public :: emit_split_node
   public :: emit_constant_int64
   public :: emit_constant_float
   public :: emit_constant_of_shape_float
   public :: emit_activation_node
   public :: emit_initialisers
   public :: build_attributes_json
+  public :: build_activation_attributes_json
   public :: col_to_row_major_2d
   public :: write_json_nodes
   public :: write_json_initialisers
@@ -42,7 +44,7 @@ contains
 
 !###############################################################################
   subroutine emit_node(op_type, name, out1, attr_json, nodes, num_nodes, &
-       in1, in2, in3)
+       in1, in2, in3, in4)
     !! Emit a simple ONNX node (individual string interface)
     !! Avoids gfortran array constructor issues
     implicit none
@@ -54,7 +56,7 @@ contains
     !! Node accumulator array
     integer, intent(inout) :: num_nodes
     !! Current number of populated nodes
-    character(*), intent(in), optional :: in1, in2, in3
+    character(*), intent(in), optional :: in1, in2, in3, in4
     !! Optional input tensor names
 
     ! Local variables
@@ -65,6 +67,7 @@ contains
     if(present(in1)) n_in = 1
     if(present(in2)) n_in = 2
     if(present(in3)) n_in = 3
+    if(present(in4)) n_in = 4
 
     num_nodes = num_nodes + 1
     nodes(num_nodes)%name = trim(name)
@@ -73,6 +76,7 @@ contains
     if(present(in1)) nodes(num_nodes)%inputs(1) = trim(in1)
     if(present(in2)) nodes(num_nodes)%inputs(2) = trim(in2)
     if(present(in3)) nodes(num_nodes)%inputs(3) = trim(in3)
+    if(present(in4)) nodes(num_nodes)%inputs(4) = trim(in4)
     allocate(nodes(num_nodes)%outputs(1))
     nodes(num_nodes)%outputs(1) = trim(out1)
     nodes(num_nodes)%attributes_json = attr_json
@@ -99,6 +103,55 @@ contains
          in1=input, in2=axes_input)
 
   end subroutine emit_squeeze_node
+!###############################################################################
+
+
+!###############################################################################
+  subroutine emit_split_node(name, input, outputs, axis, num_outputs, &
+       nodes, num_nodes)
+    !! Emit an opset-18+ Split node with multiple outputs
+    implicit none
+
+    ! Arguments
+    character(*), intent(in) :: name, input
+    !! Node name and data input tensor name
+    character(*), dimension(:), intent(in) :: outputs
+    !! Output tensor names
+    integer, intent(in) :: axis
+    !! Axis to split along
+    integer, intent(in) :: num_outputs
+    !! Number of output tensors
+    type(onnx_node_type), intent(inout), dimension(:) :: nodes
+    !! Node accumulator array
+    integer, intent(inout) :: num_nodes
+    !! Current number of populated nodes
+
+    ! Local variables
+    character(256) :: attr_str
+    !! Serialized ONNX attributes
+    integer :: i
+    !! Output loop index
+
+    if(size(outputs) .ne. num_outputs)then
+       return
+    end if
+
+    write(attr_str,'("        ""attribute"": [{""name"": ""axis"", ""i"": """,I0,&
+         &" "", ""type"": ""INT""}, {""name"": ""num_outputs"", ""i"": """,I0,&
+         &" "", ""type"": ""INT""}]")') axis, num_outputs
+
+    num_nodes = num_nodes + 1
+    nodes(num_nodes)%name = trim(name)
+    nodes(num_nodes)%op_type = 'Split'
+    allocate(nodes(num_nodes)%inputs(1))
+    nodes(num_nodes)%inputs(1) = trim(input)
+    allocate(nodes(num_nodes)%outputs(num_outputs))
+    do i = 1, num_outputs
+       nodes(num_nodes)%outputs(i) = trim(outputs(i))
+    end do
+    nodes(num_nodes)%attributes_json = trim(attr_str)
+
+  end subroutine emit_split_node
 !###############################################################################
 
 
@@ -256,7 +309,7 @@ contains
 
 !###############################################################################
   subroutine emit_activation_node(name, prefix, input_override, &
-       nodes, num_nodes, max_nodes)
+       nodes, num_nodes, max_nodes, activation)
     !! Emit an activation function node
     use coreutils, only: to_camel_case
     implicit none
@@ -270,6 +323,8 @@ contains
     !! Current number of populated nodes
     integer, intent(in) :: max_nodes
     !! Maximum number of nodes available in the accumulator
+    class(base_actv_type), intent(in), optional :: activation
+    !! Activation object supplying standard ONNX attributes
 
     ! Local variables
     character(128) :: actv_name, input_n, output_n
@@ -289,9 +344,10 @@ contains
     output_n = trim(prefix) // '_' // trim(adjustl(name)) // '_output'
 
     attr_str = ''
-    ! LeakyRelu needs alpha attribute
-    if(trim(name) .eq. 'leaky_relu')then
-       actv_name = 'LeakyRelu'
+    if(present(activation))then
+       call build_activation_attributes_json(activation, trim(actv_name), &
+            attr_str)
+    elseif(trim(name) .eq. 'leaky_relu')then
        attr_str = '        "attribute": [{"name": "alpha", ' // &
             '"f": 0.01, "type": "FLOAT"}]'
     end if
@@ -401,16 +457,6 @@ contains
     ! Local variables
     type(onnx_attribute_type), allocatable, dimension(:) :: attributes
     !! Attribute list returned by the layer
-    integer :: i, j, itmp1
-    !! Attribute index, value index, and temporary integer count
-    character(256) :: buffer
-    !! Temporary string buffer for serialised scalar values
-    integer, allocatable :: ivar_list(:)
-    !! Parsed integer attribute payload for INTS-valued attributes
-    real(real32), allocatable :: rvar_list(:)
-    !! Placeholder for future real-valued list attributes
-    character(10) :: type_lw
-    !! Lower-case attribute type string used in the select case
 
     attr_json = ''
 
@@ -425,6 +471,32 @@ contains
 
     attributes = layer%get_attributes()
     if(.not.allocated(attributes) .or. size(attributes) .eq. 0) return
+    call write_attributes_json(attributes, attr_json)
+
+  end subroutine build_attributes_json
+!-------------------------------------------------------------------------------
+  subroutine write_attributes_json(attributes, attr_json)
+    !! Serialize an attribute list as an ONNX JSON attribute fragment
+    implicit none
+
+    ! Arguments
+    type(onnx_attribute_type), dimension(:), intent(in) :: attributes
+    !! Attribute list to serialize
+    character(*), intent(out) :: attr_json
+    !! Serialized JSON fragment containing the emitted attributes
+
+    ! Local variables
+    integer :: i, j, itmp1
+    !! Attribute index, value index, and temporary integer count
+    character(256) :: buffer
+    !! Temporary string buffer for serialised scalar values
+    integer, allocatable :: ivar_list(:)
+    !! Parsed integer attribute payload for INTS-valued attributes
+    character(10) :: type_lw
+    !! Lower-case attribute type string used in the select case
+
+    attr_json = ''
+    if(size(attributes) .eq. 0) return
 
     attr_json = '        "attribute": ['
     do i = 1, size(attributes)
@@ -468,7 +540,76 @@ contains
     end do
     attr_json = trim(attr_json) // ']'
 
-  end subroutine build_attributes_json
+  end subroutine write_attributes_json
+!-------------------------------------------------------------------------------
+  subroutine build_activation_attributes_json(activation, op_type, attr_json)
+    !! Build ONNX attributes for an activation function
+    !!
+    !! This emits the standard ONNX attributes plus athena-specific Tier 3
+    !! parameters such as scale, beta, threshold, mu, sigma, gradient, and
+    !! limit. Default values are omitted. External ONNX consumers may ignore
+    !! the non-standard attributes.
+    implicit none
+
+    ! Arguments
+    class(base_actv_type), intent(in) :: activation
+    !! Activation function supplying its exported attributes
+    character(*), intent(in) :: op_type
+    !! Camel-case ONNX activation op type
+    character(*), intent(out) :: attr_json
+    !! Serialized JSON fragment containing the activation attributes
+
+    ! Local variables
+    type(onnx_attribute_type), allocatable, dimension(:) :: attributes
+    !! Attributes exported by the activation
+    type(onnx_attribute_type), allocatable, dimension(:) :: emit_attrs
+    !! Attributes to emit after removing defaults
+    character(64) :: attr_name
+    !! Exported attribute name
+    real(real32) :: value
+    !! Parsed attribute value
+    integer :: i, n
+    !! Attribute index and number of attributes to emit
+
+    attributes = activation%export_attributes()
+    attr_json = ''
+    if(.not.allocated(attributes)) return
+    if(size(attributes) .eq. 0) return
+
+    allocate(emit_attrs(size(attributes)))
+    n = 0
+
+    do i = 1, size(attributes)
+       attr_name = trim(adjustl(attributes(i)%name))
+       if(trim(attr_name) .eq. 'name') cycle
+
+       if(trim(attr_name) .eq. 'scale' .or. &
+            trim(attr_name) .eq. 'beta' .or. &
+            trim(attr_name) .eq. 'threshold')then
+          read(attributes(i)%val, *) value
+          if(trim(attr_name) .eq. 'scale' .and. &
+               abs(value - 1.0_real32) <= 1.0e-6_real32) cycle
+          if(trim(attr_name) .eq. 'beta' .and. &
+               abs(value - 1.0_real32) <= 1.0e-6_real32) cycle
+          if(trim(attr_name) .eq. 'threshold')then
+             if(abs(value) <= 1.0e-6_real32) cycle
+             if(trim(op_type) .eq. 'Softplus' .and. &
+                  abs(value - 20.0_real32) <= 1.0e-6_real32) cycle
+          end if
+       end if
+
+       n = n + 1
+       emit_attrs(n) = attributes(i)
+       if(trim(op_type) .eq. 'Selu' .and. &
+            trim(attr_name) .eq. 'lambda')then
+          emit_attrs(n)%name = 'gamma'
+       end if
+    end do
+
+    if(n .eq. 0) return
+    call write_attributes_json(emit_attrs(1:n), attr_json)
+
+  end subroutine build_activation_attributes_json
 !###############################################################################
 
 
@@ -1090,7 +1231,7 @@ contains
 
 !###############################################################################
   function onnx_to_athena_activation(optype) result(name)
-    !! Convert an ONNX activation op_type string to the Athena activation name
+    !! Convert an ONNX activation op_type string to the athena activation name
     implicit none
     character(*), intent(in) :: optype
     character(64) :: name
@@ -1104,6 +1245,8 @@ contains
        name = 'sigmoid'
     case('Softmax')
        name = 'softmax'
+    case('Softplus')
+       name = 'softplus'
     case('Tanh')
        name = 'tanh'
     case('Selu')

@@ -60,9 +60,9 @@ program lno_rollout
   ! Model state and data buffers
   !-----------------------------------------------------------------------------
   type(network_type) :: network, python_model
-  !! Athena network object
+  !! athena network object
   type(array_type), dimension(1,1) :: inp, tgt
-  !! Athena IO wrappers
+  !! athena IO wrappers
   type(array_type), pointer :: loss, ptr1, ptr2
   !! scalar loss node
   real(real32) :: coeffs(n_coeff_modes, n_samples)
@@ -182,7 +182,6 @@ program lno_rollout
         call loss%grad_reverse()
         call network%update()
         call loss%nullify_graph()
-        deallocate(loss)
         nullify(loss)
      end do
      tr_loss = tr_loss / real(n_train * rollout_train_steps, real32)
@@ -461,7 +460,7 @@ contains
   subroutine apply_shared_initialisation(net, seed_in, scale_in)
     !! Apply a shared initialisation scheme to all layers for exact cross-language
     !! parity. Uses a simple LCG-based generator to fill parameter tensors in a
-    !! consistent order expected by Athena.
+    !! consistent order expected by athena.
     implicit none
     type(network_type), intent(inout) :: net
     integer, intent(in) :: seed_in
@@ -493,7 +492,7 @@ contains
     real(real32), intent(in) :: scale_in
     integer :: out_idx, in_idx, idx
 
-    ! Fill weights in the same flattening order expected by Athena.
+    ! Fill weights in the same flattening order expected by athena.
     do in_idx = 1, layer%num_inputs
        do out_idx = 1, layer%num_outputs
           idx = (out_idx - 1) * layer%num_inputs + in_idx

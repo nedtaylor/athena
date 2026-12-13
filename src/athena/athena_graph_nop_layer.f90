@@ -178,9 +178,9 @@ contains
     !! Constructed graph neural operator layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Effective verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Effective bias flag
     integer :: kernel_hidden_
     !! Effective kernel hidden width
@@ -189,7 +189,9 @@ contains
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Materialised kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
     kernel_hidden_ = num_outputs
     if(present(kernel_hidden)) kernel_hidden_ = kernel_hidden
@@ -391,14 +393,12 @@ contains
     ! params(1): packed kernel MLP params
     call this%params(1)%allocate([kernel_size, 1])
     call this%params(1)%set_requires_grad(.true.)
-    this%params(1)%fix_pointer = .true.
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
 
     ! params(2): W [F_out x F_in]
     call this%params(2)%allocate([F_out, F_in, 1])
     call this%params(2)%set_requires_grad(.true.)
-    this%params(2)%fix_pointer = .true.
     this%params(2)%is_sample_dependent = .false.
     this%params(2)%is_temporary = .false.
 
@@ -406,7 +406,6 @@ contains
        ! params(3): b [F_out]
        call this%params(3)%allocate([F_out, 1])
        call this%params(3)%set_requires_grad(.true.)
-       this%params(3)%fix_pointer = .true.
        this%params(3)%is_sample_dependent = .false.
        this%params(3)%is_temporary = .false.
     end if
@@ -488,7 +487,7 @@ contains
     write(unit,'(3X,"COORD_DIM = ",I0)') this%coord_dim
     write(unit,'(3X,"KERNEL_HIDDEN = ",I0)') this%kernel_hidden
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -550,7 +549,7 @@ contains
        if(stat.ne.0)then
           write(err_msg, &
                '("file encountered error (EoF?) before END ",A)') &
-               to_upper(this%name)
+          to_upper(this%name)
           call stop_program(err_msg)
           return
        end if
@@ -771,11 +770,13 @@ contains
        end if
 
        ! Step 6: Apply activation
-       ptr4 => this%activation%apply(ptr4)
+       if(.not. this%activation%is_none)then
+          ptr4 => this%activation%apply(ptr4)
+       end if
 
        ! Store output
        call this%output(1,s)%zero_grad()
-       call this%output(1,s)%assign_and_deallocate_source(ptr4)
+       call this%output(1,s)%assign_replacing_history(ptr4)
        this%output(1,s)%is_temporary = .false.
 
        if(this%output(2,s)%allocated) call this%output(2,s)%deallocate()

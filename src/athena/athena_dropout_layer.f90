@@ -57,6 +57,8 @@ module athena__dropout_layer
      !! Print dropout layer to unit
      procedure, pass(this) :: read => read_dropout
      !! Read dropout layer from file
+     procedure, pass(this) :: build_from_onnx => build_from_onnx_dropout
+     !! Build dropout layer from ONNX node and initialiser
 
      procedure, pass(this) :: forward => forward_dropout
      !! Forward propagation derived type handler
@@ -227,7 +229,7 @@ contains
     !---------------------------------------------------------------------------
     allocate(mask_real(size(this%mask,1), size(this%mask,2)))
     call random_number(mask_real)  !  Generate random values in [0..1]
-    this%mask = mask_real .gt. this%rate
+    this%mask = mask_real .ge. this%rate
 
     this%idx = 0
 
@@ -430,17 +432,19 @@ contains
     num_masks = 1
 
     ! Parse ONNX attributes
-    do i = 1, size(node%attributes)
-       val = node%attributes(i)%val
-       select case(trim(adjustl(node%attributes(i)%name)))
-       case("ratio")
-          read(val,*) rate
-       case default
-          ! Do nothing
-          write(0,*) "WARNING: Unrecognised attribute in ONNX DROPOUT layer: ", &
-               trim(adjustl(node%attributes(i)%name))
-       end select
-    end do
+    if(allocated(node%attributes))then
+       do i = 1, size(node%attributes)
+          val = node%attributes(i)%val
+          select case(trim(adjustl(node%attributes(i)%name)))
+          case("ratio")
+             read(val,*) rate
+          case default
+             ! Do nothing
+             write(0,*) "WARNING: Unrecognised attribute in ONNX DROPOUT layer: ", &
+                  trim(adjustl(node%attributes(i)%name))
+          end select
+       end do
+    end if
 
     ! Check size of initialisers is zero
     if(size(initialisers).ne.0)then
@@ -499,7 +503,7 @@ contains
     implicit none
 
     ! Arguments
-    class(dropout_layer_type), intent(inout) :: this
+    class(dropout_layer_type), intent(inout), target :: this
     !! Instance of the dropout layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -523,7 +527,7 @@ contains
        rtmp1 = 1._real32 / rtmp1
        ptr => merge_over_channels( input(1,1), 0._real32, this%mask) * rtmp1
     end select
-    call this%output(1,1)%assign_and_deallocate_source(ptr)
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_dropout

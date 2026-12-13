@@ -10,6 +10,7 @@ program test_misc_types
 
   ! Test instances
   type(facets_type) :: facets
+  integer, dimension(2) :: dim1, dim2
 
 
 !-------------------------------------------------------------------------------
@@ -19,7 +20,9 @@ program test_misc_types
 
   facets%rank = 2
   facets%nfixed_dims = 1
-  call facets%setup_bounds([3, 4], [1, 2], 5) ! replication method
+  dim1 = [3, 4]
+  dim2 = [1, 2]
+  call facets%setup_bounds(dim1, dim2, 5) ! replication method
 
   if(facets%num .ne. 4)then ! 2D has 4 faces
      success = .false.

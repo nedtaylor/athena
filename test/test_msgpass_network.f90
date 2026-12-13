@@ -84,7 +84,7 @@ program test_msgpass_network
        write(0,*) 'Kipf network loss is negative:', kipf_network%loss_val
     end if
 
-    deallocate(target_array(1,1)%val)
+    call target_array(1,1)%deallocate()
   end block kipf_network_test
 
 
@@ -147,7 +147,7 @@ program test_msgpass_network
        write(0,*) 'Duvenaud network loss is negative:', duvenaud_network%loss_val
     end if
 
-    deallocate(target_array(1,1)%val)
+    call target_array(1,1)%deallocate()
   end block duvenaud_network_test
 
 

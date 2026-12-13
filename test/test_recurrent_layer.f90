@@ -1,7 +1,8 @@
 program test_recurrent_layer
   use coreutils, only: real32
   use athena, only: &
-       base_layer_type
+       base_layer_type, network_type, input_layer_type, &
+       base_optimiser_type
   use athena__recurrent_layer, only: &
        recurrent_layer_type, &
        read_recurrent_layer
@@ -21,7 +22,7 @@ program test_recurrent_layer
   recu_layer1 = recurrent_layer_type(input_size=5, hidden_size=10)
 
   !! check layer name
-  if(.not. recu_layer1%name .eq. 'recu')then
+  if(.not. recu_layer1%name .eq. 'recurrent')then
      success = .false.
      write(0,*) 'recurrent layer has wrong name'
   end if
@@ -217,9 +218,9 @@ program test_recurrent_layer
          status='replace', action='write')
 
     ! Write layer to file
-    write(unit,'("RECU")')
+    write(unit,'("RECURRENT")')
     call write_layer%print_to_unit(unit)
-    write(unit,'("END RECU")')
+    write(unit,'("END RECURRENT")')
     close(unit)
 
     ! Read layer from file
@@ -232,7 +233,7 @@ program test_recurrent_layer
     ! Check that read layer has correct properties
     select type(read_layer)
     type is (recurrent_layer_type)
-       if(.not. read_layer%name .eq. 'recu')then
+       if(.not. read_layer%name .eq. 'recurrent')then
           success = .false.
           write(0,*) 'read recurrent layer has wrong name'
        end if
@@ -267,6 +268,50 @@ program test_recurrent_layer
     close(unit, status='delete')
 
   end block io_test
+
+
+!-------------------------------------------------------------------------------
+! Test network text round-trip
+!-------------------------------------------------------------------------------
+  network_io: block
+    type(network_type) :: net, text_net
+    real(real32) :: x(3,2)
+    real(real32), allocatable :: output_ref(:,:), output_new(:,:)
+    integer :: io_unit
+
+    x = reshape([1._real32, 2._real32, 3._real32, &
+         4._real32, 5._real32, 6._real32], [3,2])
+
+    call net%add(input_layer_type(input_shape=[3]))
+    call net%add(recurrent_layer_type( &
+         input_size=3, hidden_size=4, use_bias=.true., activation='tanh'))
+    call net%compile( &
+         optimiser=base_optimiser_type(learning_rate=0.01_real32), &
+         loss_method='mse')
+    call net%set_batch_size(2)
+    call net%reset_state()
+    output_ref = net%predict(x)
+
+    call net%print('test_recurrent_network.txt')
+    call text_net%read('test_recurrent_network.txt')
+    call text_net%compile( &
+         optimiser=base_optimiser_type(learning_rate=0.01_real32), &
+         loss_method='mse')
+    call text_net%set_batch_size(2)
+    call text_net%reset_state()
+    output_new = text_net%predict(x)
+
+    if(any(shape(output_new).ne.shape(output_ref)))then
+       success = .false.
+       write(0,*) 'recurrent network text round-trip changed output shape'
+    elseif(any(abs(output_new-output_ref).gt.1.E-5_real32))then
+       success = .false.
+       write(0,*) 'recurrent network text round-trip changed output'
+    end if
+
+    open(newunit=io_unit, file='test_recurrent_network.txt')
+    close(io_unit, status='delete')
+  end block network_io
 
 
 !-------------------------------------------------------------------------------

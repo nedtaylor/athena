@@ -16,9 +16,9 @@ submodule (athena__diffstruc_extd) athena__diffstruc_extd_submodule_nop
   !!    right_operand → edge_kernels [F_out * F_in, num_edges]
   !!    output → [F_out, num_vertices]
   !!
-  !! `gno_aggregate` stores `adj_ia` and `adj_ja` on the result for
+  !! `gno_aggregate` stores `int_meta1d` and `int_meta2d` on the result for
   !! use in the backward pass. Metadata (d, H, F_in, F_out) is stored
-  !! in `indices` of the kernel evaluation result.
+  !! in `int_meta1d` of the kernel evaluation result.
 
 contains
 
@@ -95,9 +95,10 @@ contains
     deallocate(dx, hidden, U, b_u, V, b_v)
 
     ! ---- Store metadata for backward -----------------------------------------
-    allocate(c%indices(4))
-    c%indices = [d, H, F_in, F_out]
+    allocate(c%int_meta1d(4))
+    c%int_meta1d = [d, H, F_in, F_out]
 
+    c%value_partial_ok = .true.
     c%get_partial_left     => get_partial_gno_kernel_coords
     c%get_partial_right    => get_partial_gno_kernel_params
     c%get_partial_left_val => get_partial_gno_kernel_coords_val
@@ -108,8 +109,6 @@ contains
        c%operation        = 'gno_kernel_eval'
        c%left_operand     => coords
        c%right_operand    => kernel_params
-       c%owns_left_operand  = coords%is_temporary
-       c%owns_right_operand = kernel_params%is_temporary
     end if
 
   end function gno_kernel_eval
@@ -148,7 +147,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for coordinates
@@ -167,9 +166,9 @@ contains
     real(real32), allocatable :: grad_dx(:)         ! [d]
     !! Coordinate gradient for one edge
 
-    d = this%indices(1)
-    H = this%indices(2)
-    F = this%indices(3) * this%indices(4)
+    d = this%int_meta1d(1)
+    H = this%int_meta1d(2)
+    F = this%int_meta1d(3) * this%int_meta1d(4)
     num_e = size(this%left_operand%val, 2)
 
     off_U  = 0
@@ -246,7 +245,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for packed kernel parameters
@@ -263,9 +262,9 @@ contains
     real(real32), allocatable :: grad_hidden(:)  ! [H]
     !! Hidden-layer gradient buffer
 
-    d = this%indices(1)
-    H = this%indices(2)
-    F = this%indices(3) * this%indices(4)
+    d = this%int_meta1d(1)
+    H = this%int_meta1d(2)
+    F = this%int_meta1d(3) * this%int_meta1d(4)
     num_e = size(this%left_operand%val, 2)
 
     off_U  = 0
@@ -377,9 +376,10 @@ contains
        end do
     end do
 
-    c%indices = adj_ia
-    c%adj_ja  = adj_ja
+    c%int_meta1d = adj_ia
+    c%int_meta2d = adj_ja
 
+    c%value_partial_ok = .true.
     c%get_partial_left     => get_partial_gno_agg_features
     c%get_partial_right    => get_partial_gno_agg_kernels
     c%get_partial_left_val => get_partial_gno_agg_features_val
@@ -390,8 +390,6 @@ contains
        c%operation        = 'gno_aggregate'
        c%left_operand     => features
        c%right_operand    => edge_kernels
-       c%owns_left_operand  = features%is_temporary
-       c%owns_right_operand = edge_kernels%is_temporary
     end if
 
   end function gno_aggregate
@@ -424,7 +422,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for node features
@@ -440,9 +438,9 @@ contains
 
     output = 0.0_real32
     do i = 1, num_v
-       do jj = this%indices(i), this%indices(i+1) - 1
-          j = this%adj_ja(1, jj)
-          edge_idx = this%adj_ja(2, jj)
+       do jj = this%int_meta1d(i), this%int_meta1d(i+1) - 1
+          j = this%int_meta2d(1, jj)
+          edge_idx = this%int_meta2d(2, jj)
           ! grad_h(j) += kappa_e^T @ upstream(:,i)
           ! kappa_e is [F_out*F_in] → reshape to [F_out, F_in]
           ! kappa_e^T is [F_in, F_out]
@@ -489,7 +487,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for edge kernels
@@ -507,9 +505,9 @@ contains
 
     output = 0.0_real32
     do i = 1, num_v
-       do jj = this%indices(i), this%indices(i+1) - 1
-          j = this%adj_ja(1, jj)
-          edge_idx = this%adj_ja(2, jj)
+       do jj = this%int_meta1d(i), this%int_meta1d(i+1) - 1
+          j = this%int_meta2d(1, jj)
+          edge_idx = this%int_meta2d(2, jj)
           ! kappa_e is stored as vec(K) where K = reshape(kappa_e, [F_out, F_in])
           ! d(m_i)/d(K(fo,fi)) = upstream(fo, i) * h(fi, j)
           ! vec index: (fi-1)*F_out + fo
@@ -586,9 +584,10 @@ contains
     deallocate(E)
 
     ! Store metadata for backward
-    allocate(c%indices(2))
-    c%indices = [num_inputs, num_modes]
+    allocate(c%int_meta1d(2))
+    c%int_meta1d = [num_inputs, num_modes]
 
+    c%value_partial_ok = .true.
     c%get_partial_left     => get_partial_lno_encode_input
     c%get_partial_right    => get_partial_lno_encode_poles
     c%get_partial_left_val => get_partial_lno_encode_input_val
@@ -599,8 +598,6 @@ contains
        c%operation        = 'lno_encode'
        c%left_operand     => input
        c%right_operand    => poles
-       c%owns_left_operand  = input%is_temporary
-       c%owns_right_operand = poles%is_temporary
     end if
 
   end function lno_encode
@@ -627,15 +624,15 @@ contains
     !! dL/du = E^T @ upstream  [n_in, batch]
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n_in, num_modes, mode_index, j, s, num_samples
     real(real32) :: t, mu_m
     real(real32), allocatable :: ET(:,:)  ! [n_in, num_modes]
 
-    n_in = this%indices(1)
-    num_modes = this%indices(2)
+    n_in = this%int_meta1d(1)
+    num_modes = this%int_meta1d(2)
     num_samples = size(upstream_grad, 2)
 
     allocate(ET(n_in, num_modes))
@@ -680,14 +677,14 @@ contains
     !!   output[m,s] = upstream[m,s] * sum_j (-t_j) * exp(-mu_m*t_j) * u[j,s]
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n_in, num_modes, mode_index, j, s, num_samples
     real(real32) :: t, mu_m, accum
 
-    n_in = this%indices(1)
-    num_modes = this%indices(2)
+    n_in = this%int_meta1d(1)
+    num_modes = this%int_meta1d(2)
     num_samples = size(upstream_grad, 2)
 
     output = 0.0_real32
@@ -767,9 +764,10 @@ contains
     deallocate(D)
 
     ! Store metadata for backward
-    allocate(c%indices(2))
-    c%indices = [num_outputs, num_modes]
+    allocate(c%int_meta1d(2))
+    c%int_meta1d = [num_outputs, num_modes]
 
+    c%value_partial_ok = .true.
     c%get_partial_left     => get_partial_lno_decode_spectral
     c%get_partial_right    => get_partial_lno_decode_poles
     c%get_partial_left_val => get_partial_lno_decode_spectral_val
@@ -780,8 +778,6 @@ contains
        c%operation        = 'lno_decode'
        c%left_operand     => spectral
        c%right_operand    => poles
-       c%owns_left_operand  = spectral%is_temporary
-       c%owns_right_operand = poles%is_temporary
     end if
 
   end function lno_decode
@@ -808,15 +804,15 @@ contains
     !! dL/dx = D^T @ upstream  [M, batch]
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n_out, num_modes, mode_index, i, num_samples
     real(real32) :: t, mu_m
     real(real32), allocatable :: DT(:,:)  ! [num_modes, n_out]
 
-    n_out = this%indices(1)
-    num_modes = this%indices(2)
+    n_out = this%int_meta1d(1)
+    num_modes = this%int_meta1d(2)
     num_samples = size(upstream_grad, 2)
 
     allocate(DT(num_modes, n_out))
@@ -861,14 +857,14 @@ contains
     !!   output[m,s] = sum_i upstream[i,s]*(-tau_i)*exp(-mu_m*tau_i)*x[m,s]
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n_out, num_modes, mode_index, i, s, num_samples
     real(real32) :: t, mu_m, accum
 
-    n_out = this%indices(1)
-    num_modes = this%indices(2)
+    n_out = this%int_meta1d(1)
+    num_modes = this%int_meta1d(2)
     num_samples = size(upstream_grad, 2)
 
     output = 0.0_real32
@@ -922,6 +918,7 @@ contains
        c%val(i, s) = input%val(i, s) * scale%val(i, 1)
     end do
 
+    c%value_partial_ok = .true.
     c%get_partial_left     => null()
     c%get_partial_right    => null()
     c%get_partial_left_val  => get_partial_elem_scale_input_val
@@ -932,8 +929,6 @@ contains
        c%operation        = 'elem_scale'
        c%left_operand     => input
        c%right_operand    => scale
-       c%owns_left_operand  = input%is_temporary
-       c%owns_right_operand = scale%is_temporary
     end if
 
   end function elem_scale
@@ -948,7 +943,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for input
@@ -973,7 +968,7 @@ contains
     ! Arguments
     class(array_type), intent(in) :: this
     !! Forward result node containing saved operands
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     !! Upstream gradient values
     real(real32), dimension(:,:), intent(out) :: output
     !! Output gradient values for scale tensor
@@ -1061,21 +1056,21 @@ contains
     deallocate(B, Q, QT)
 
     ! Store metadata
-    allocate(c%indices(2))
-    c%indices = [n, k]
+    allocate(c%int_meta1d(2))
+    c%int_meta1d = [n, k]
 
+    c%value_partial_ok = .true.
     c%get_partial_left     => get_partial_ono_encode_input
     c%get_partial_right    => get_partial_ono_encode_basis
     c%get_partial_left_val => get_partial_ono_encode_input_val
     c%get_partial_right_val => get_partial_ono_encode_basis_val
+    c%get_partial_right_val_sum => get_partial_ono_encode_basis_val_sum
     if(input%requires_grad .or. basis_weights%requires_grad)then
        c%requires_grad    = .true.
        c%is_forward       = input%is_forward .or. basis_weights%is_forward
        c%operation        = 'ono_encode'
        c%left_operand     => input
        c%right_operand    => basis_weights
-       c%owns_left_operand  = input%is_temporary
-       c%owns_right_operand = basis_weights%is_temporary
     end if
 
   end function ono_encode
@@ -1102,15 +1097,15 @@ contains
     !! dL/du = Q @ upstream [n, batch]
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n, k, i, j
     real(real32), allocatable :: B(:,:), Q(:,:)
     real(real32) :: norm_val, proj
 
-    n = this%indices(1)
-    k = this%indices(2)
+    n = this%int_meta1d(1)
+    k = this%int_meta1d(2)
 
     ! Recompute Q from B
     allocate(B(n, k), Q(n, k))
@@ -1148,8 +1143,9 @@ contains
     type(array_type) :: output
     !! Gradient tensor for basis weights
 
-    call output%allocate(array_shape=shape(this%right_operand%val))
-    call this%get_partial_right_val(upstream_grad%val, output%val)
+    call output%allocate(array_shape=[ this%int_meta1d(1)*this%int_meta1d(2), 1 ])
+    call get_partial_ono_encode_basis_val_sum( &
+         this, upstream_grad%val, output%val(:,1))
 
   end function get_partial_ono_encode_basis
 !-------------------------------------------------------------------------------
@@ -1162,17 +1158,17 @@ contains
     !!   dL/dB from sample s: gs_backward(B, dL/dQ_s)   → [n, k]
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n, k, s, i, j, num_samples
     real(real32), allocatable :: B(:,:), Q(:,:), R(:,:)
     real(real32), allocatable :: dQ(:,:), dQ_work(:,:), dB(:,:)
     real(real32), allocatable :: dv(:), v_recon(:)
-    real(real32) :: norm_j, dprod, dR_ij, proj
+    real(real32) :: norm_j, dprod, dR_ij
 
-    n = this%indices(1)
-    k = this%indices(2)
+    n = this%int_meta1d(1)
+    k = this%int_meta1d(2)
     num_samples = size(upstream_grad, 2)
 
     ! Recompute Q and R from B via modified Gram-Schmidt
@@ -1243,6 +1239,35 @@ contains
     deallocate(B, Q, R, dQ, dQ_work, dB, dv, v_recon)
 
   end subroutine get_partial_ono_encode_basis_val
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_ono_encode_basis_val_sum( &
+       this, upstream_grad, output)
+    !! Batch-summed gradient of ono_encode with respect to basis weights.
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in) :: this
+    !! Forward result node containing saved operands
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
+    !! Upstream gradient values
+    real(real32), dimension(:), intent(out) :: output
+    !! Reduced gradient values for basis weights
+
+    ! Local variables
+    integer :: n, k
+    !! Basis dimensions
+    real(real32), allocatable :: tmp(:,:)
+    !! Per-sample basis gradients
+
+    n = this%int_meta1d(1)
+    k = this%int_meta1d(2)
+
+    allocate(tmp(n*k, size(upstream_grad, 2)))
+    call get_partial_ono_encode_basis_val(this, upstream_grad, tmp)
+    output = sum(tmp, dim=2)
+    deallocate(tmp)
+
+  end subroutine get_partial_ono_encode_basis_val_sum
 !###############################################################################
 
 
@@ -1306,21 +1331,21 @@ contains
     deallocate(B, Q)
 
     ! Store metadata
-    allocate(c%indices(2))
-    c%indices = [n, k]
+    allocate(c%int_meta1d(2))
+    c%int_meta1d = [n, k]
 
+    c%value_partial_ok = .true.
     c%get_partial_left     => get_partial_ono_decode_mixed
     c%get_partial_right    => get_partial_ono_decode_basis
     c%get_partial_left_val => get_partial_ono_decode_mixed_val
     c%get_partial_right_val => get_partial_ono_decode_basis_val
+    c%get_partial_right_val_sum => get_partial_ono_decode_basis_val_sum
     if(mixed%requires_grad .or. basis_weights%requires_grad)then
        c%requires_grad    = .true.
        c%is_forward       = mixed%is_forward .or. basis_weights%is_forward
        c%operation        = 'ono_decode'
        c%left_operand     => mixed
        c%right_operand    => basis_weights
-       c%owns_left_operand  = mixed%is_temporary
-       c%owns_right_operand = basis_weights%is_temporary
     end if
 
   end function ono_decode
@@ -1347,15 +1372,15 @@ contains
     !! dL/dx = Q^T @ upstream  [k, batch]
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n, k, i, j
     real(real32), allocatable :: B(:,:), Q(:,:), QT(:,:)
     real(real32) :: norm_val, proj
 
-    n = this%indices(1)
-    k = this%indices(2)
+    n = this%int_meta1d(1)
+    k = this%int_meta1d(2)
 
     ! Recompute Q from B
     allocate(B(n, k), Q(n, k), QT(k, n))
@@ -1399,8 +1424,9 @@ contains
     type(array_type) :: output
     !! Gradient tensor for basis weights
 
-    call output%allocate(array_shape=shape(this%right_operand%val))
-    call this%get_partial_right_val(upstream_grad%val, output%val)
+    call output%allocate(array_shape=[ this%int_meta1d(1)*this%int_meta1d(2), 1 ])
+    call get_partial_ono_decode_basis_val_sum( &
+         this, upstream_grad%val, output%val(:,1))
 
   end function get_partial_ono_decode_basis
 !-------------------------------------------------------------------------------
@@ -1413,17 +1439,17 @@ contains
     !!   dL/dB from sample s: gs_backward(B, dL/dQ_s)   → [n, k]
     implicit none
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in)  :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: n, k, s, i, j, num_samples
     real(real32), allocatable :: B(:,:), Q(:,:), R(:,:)
     real(real32), allocatable :: dQ(:,:), dQ_work(:,:), dB(:,:)
     real(real32), allocatable :: dv(:), v_recon(:)
-    real(real32) :: norm_j, dprod, dR_ij, proj
+    real(real32) :: norm_j, dprod, dR_ij
 
-    n = this%indices(1)
-    k = this%indices(2)
+    n = this%int_meta1d(1)
+    k = this%int_meta1d(2)
     num_samples = size(upstream_grad, 2)
 
     ! Recompute Q and R from B
@@ -1494,6 +1520,35 @@ contains
     deallocate(B, Q, R, dQ, dQ_work, dB, dv, v_recon)
 
   end subroutine get_partial_ono_decode_basis_val
+!-------------------------------------------------------------------------------
+  pure subroutine get_partial_ono_decode_basis_val_sum( &
+       this, upstream_grad, output)
+    !! Batch-summed gradient of ono_decode with respect to basis weights.
+    implicit none
+
+    ! Arguments
+    class(array_type), intent(in) :: this
+    !! Forward result node containing saved operands
+    real(real32), dimension(:,:), contiguous, intent(in)  :: upstream_grad
+    !! Upstream gradient values
+    real(real32), dimension(:), intent(out) :: output
+    !! Reduced gradient values for basis weights
+
+    ! Local variables
+    integer :: n, k
+    !! Basis dimensions
+    real(real32), allocatable :: tmp(:,:)
+    !! Per-sample basis gradients
+
+    n = this%int_meta1d(1)
+    k = this%int_meta1d(2)
+
+    allocate(tmp(n*k, size(upstream_grad, 2)))
+    call get_partial_ono_decode_basis_val(this, upstream_grad, tmp)
+    output = sum(tmp, dim=2)
+    deallocate(tmp)
+
+  end subroutine get_partial_ono_decode_basis_val_sum
 !###############################################################################
 
 end submodule athena__diffstruc_extd_submodule_nop

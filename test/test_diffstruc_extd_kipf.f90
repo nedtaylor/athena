@@ -36,7 +36,7 @@ program test_diffstruc_extd_kipf
      write(0,*) 'kipf_propagate returned the wrong forward values'
   end if
 
-  call output%grad_reverse(reset_graph=.true.)
+  call output%grad_reverse()
 
   if(.not. associated(vertex_features%grad) .or. &
        any(abs(vertex_features%grad%val - 1._real32) .gt. 1.e-6_real32))then

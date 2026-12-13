@@ -3,9 +3,9 @@ module athena__onnx_nop_utils
   use coreutils, only: real32, stop_program
   use athena__base_layer, only: base_layer_type
   use athena__misc_types, only: onnx_attribute_type, onnx_node_type, &
-       onnx_initialiser_type
+       onnx_initialiser_type, base_actv_type
   use athena__onnx_utils, only: emit_node, col_to_row_major_2d, &
-       row_to_col_major_2d
+       row_to_col_major_2d, build_activation_attributes_json
   use diffstruc, only: array_type
   implicit none
 
@@ -54,7 +54,7 @@ contains
 
 !###############################################################################
   subroutine emit_nop_output_tail(prefix, activation_name, is_last_layer, &
-       input_name, nodes, num_nodes, final_output)
+       input_name, nodes, num_nodes, final_output, activation)
     !! Emit the common transpose and optional activation at the end of a NOP.
     use coreutils, only: to_camel_case
     implicit none
@@ -64,6 +64,8 @@ contains
     type(onnx_node_type), intent(inout) :: nodes(:)
     integer, intent(inout) :: num_nodes
     character(128), intent(out) :: final_output
+    class(base_actv_type), intent(in), optional :: activation
+    !! Activation object supplying standard ONNX attributes
 
     character(4096) :: perm_attr
     character(128) :: transpose_output
@@ -89,8 +91,10 @@ contains
             trim(adjustl(activation_name)), &
             capitalise_first_letter = .true.)
        activation_attr = ''
-       if(trim(activation_name) .eq. 'leaky_relu')then
-          activation_op = 'LeakyRelu'
+       if(present(activation))then
+          call build_activation_attributes_json(activation, &
+               trim(activation_op), activation_attr)
+       elseif(trim(activation_name) .eq. 'leaky_relu')then
           activation_attr = '        "attribute": [{"name": "alpha", ' // &
                '"f": 0.01, "type": "FLOAT"}]'
        end if
@@ -460,8 +464,8 @@ contains
     do i = 1, num_nodes
        if(index(trim(nodes(i)%name), trim(cluster_prefix)) .ne. 1) cycle
        select case(trim(nodes(i)%op_type))
-       case('Relu', 'LeakyRelu', 'Sigmoid', 'Softmax', 'Tanh', 'Selu', &
-            'Swish')
+       case('Relu', 'LeakyRelu', 'Sigmoid', 'Softmax', 'Softplus', 'Tanh', &
+            'Selu', 'Swish')
           name = onnx_to_athena_activation(trim(nodes(i)%op_type))
           return
        end select

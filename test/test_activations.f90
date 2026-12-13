@@ -10,6 +10,7 @@ program test_activations
   use athena__activation_piecewise, only: piecewise_actv_type ! intercept
   use athena__activation_sigmoid, only: sigmoid_actv_type ! threshold
   use athena__activation_softmax, only: softmax_actv_type ! threshold
+  use athena__activation_softplus, only: softplus_actv_type ! threshold, beta
   use athena__activation_swish, only: swish_actv_type ! threshold
   use athena__activation_tanh, only: tanh_actv_type ! threshold
   use athena__misc_types, only: base_actv_type, onnx_attribute_type
@@ -34,10 +35,10 @@ program test_activations
   real :: gradient(num_outputs, batch_size) = 1.E0
   real :: input_data_conv2d(width,width,num_channels, batch_size) = 1.E0
   real :: input_data_conv3d(width,width, width,num_channels, batch_size) = 1.E0
-  character(len=20) :: activation_names(10)
+  character(len=20) :: activation_names(11)
   integer :: k, j, l, s
   integer, dimension(2) :: stp_idx, start_idx, end_idx
-  real, dimension(10) :: activate, differentiate
+  real, dimension(11) :: activate, differentiate
   type(array_type) :: input(1,1)
   type(array_type) :: val_array
   type(array_type), pointer :: result_array
@@ -57,13 +58,13 @@ program test_activations
   activation_names(8) = 'softmax'
   activation_names(9) = 'swish'
   activation_names(10) = 'tanh'
+  activation_names(11) = 'softplus'
 
   !! initialise expected activation values
   value = 0.25E0
   call val_array%allocate([1], source=value)
   call val_array%set_requires_grad(.true.)
   val_array%is_temporary = .false.
-  val_array%fix_pointer = .true.
   scale = 2.E0
   activate(1) = value
   activate(2) = scale / (1.5E0 * sqrt(2.E0 * pi)) * exp(-0.5E0 * (value/1.5E0)**2.E0)
@@ -75,6 +76,7 @@ program test_activations
   activate(8) = scale * exp(0.E0)
   activate(9) = scale * value / (1.E0 + exp(-value))
   activate(10) = scale * tanh(value)
+  activate(11) = scale * log(1.E0 + exp(value))
 
   !! initialise expected differentiation values
   differentiate(1) = 1.E0
@@ -88,6 +90,7 @@ program test_activations
   differentiate(9) = &
        ( activate(9)  /value + activate(9) * (1.E0 - activate(9) / scale / value) )
   differentiate(10) = scale * (1.E0 - (activate(10)/scale)**2.E0)
+  differentiate(11) = scale / (1.E0 + exp(-value))
 
 
 !-------------------------------------------------------------------------------
@@ -186,6 +189,34 @@ program test_activations
      end if
   end if
 
+
+!-------------------------------------------------------------------------------
+! check softplus setup
+!-------------------------------------------------------------------------------
+  activation = softplus_actv_type(scale = 2.E0, beta = 3.E0, threshold = 1.E0)
+  select type(activation)
+  type is(softplus_actv_type)
+     if(.not. activation%name .eq. 'softplus')then
+        success = .false.
+        write(0,*) 'activation has wrong name for softplus'
+     end if
+     if(abs(activation%scale - 2.E0).gt.1.E-6)then
+        success = .false.
+        write(0,*) 'activation has wrong scale for softplus'
+     end if
+     if(abs(activation%beta - 3.E0).gt.1.E-6)then
+        success = .false.
+        write(0,*) 'activation has wrong beta for softplus'
+     end if
+     if(abs(activation%threshold - 1.E0).gt.1.E-6)then
+        success = .false.
+        write(0,*) 'activation has wrong threshold for softplus'
+     end if
+  class default
+     success = .false.
+     write(0,*) 'activation is not of type softplus_actv_type'
+  end select
+
 !!!-----------------------------------------------------------------------------
 !!! check activation setups more rigorously
 !!! check for different scales, and ranks
@@ -203,6 +234,11 @@ program test_activations
   do i = 1, size(activation_names)
      deallocate(activation)
      allocate(activation, source=activation_setup(activation_names(i)))
+     if(activation%is_none .neqv. (trim(activation_names(i)).eq.'none'))then
+        success = .false.
+        write(0,*) 'activation has wrong is_none flag for ', &
+             trim(activation_names(i))
+     end if
      if(trim(activation_names(i)).ne.'none')then
         call activation%apply_attributes([scale_attr2])
      end if
@@ -223,7 +259,7 @@ program test_activations
                 trim(activation_names(i))
            write(*,*) result_array%val(1,1), activate(i)
         end if
-        call result_array%grad_reverse(reset_graph=.true.)
+        call result_array%grad_reverse()
         if(abs(val_array%grad%val(1,1) - differentiate(i)).gt.1.E-6)then
            success = .false.
            write(0,*) 'activation has wrong differentiation for ', &
@@ -264,7 +300,7 @@ program test_activations
                 full_layer%output(1,1)%val, &
                 input(1,1)%val, activation_names(i), "full", success)
 
-           call full_layer%output(1,1)%grad_reverse(reset_graph=.true.)
+           call full_layer%output(1,1)%grad_reverse()
            call compare_derivative( &
                 input(1,1)%grad%val, &
                 input(1,1)%val, &
@@ -310,7 +346,7 @@ program test_activations
                 conv2d_layer%output(1,1)%val, &
                 input(1,1)%val, activation_names(i), "conv2d", success)
 
-           call conv2d_layer%output(1,1)%grad_reverse(reset_graph=.true.)
+           call conv2d_layer%output(1,1)%grad_reverse()
            call compare_derivative( &
                 input(1,1)%grad%val, &
                 input(1,1)%val, &
@@ -355,7 +391,7 @@ program test_activations
            call compare_output( &
                 conv3d_layer%output(1,1)%val, &
                 input(1,1)%val, activation_names(i), "conv3d", success)
-           call conv3d_layer%output(1,1)%grad_reverse(reset_graph=.true.)
+           call conv3d_layer%output(1,1)%grad_reverse()
            call compare_derivative( &
                 input(1,1)%grad%val, &
                 input(1,1)%val, &
@@ -418,6 +454,8 @@ contains
        expected_output = 1.E0 / ( 1.E0 + exp(-input) )
     case('softmax')
        expected_output = input
+    case('softplus')
+       expected_output = log(1.E0 + exp(input))
     case('swish', 'silu')
        expected_output = input / (1.E0 + exp(-input))
     case('tanh')
@@ -477,6 +515,8 @@ contains
     case('softmax')
        expected_output = input
        expected_output = expected_output * (1.E0 - expected_output)
+    case('softplus')
+       expected_output = 1.E0 / (1.E0 + exp(-input))
     case('swish', 'silu')
        expected_output = 1.E0 / (1.E0 + exp(-input))
        expected_output = expected_output + &

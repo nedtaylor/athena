@@ -383,7 +383,7 @@ contains
     implicit none
 
     ! Arguments
-    class(pad1d_layer_type), intent(inout) :: this
+    class(pad1d_layer_type), intent(inout), target :: this
     !! Instance of the 1D padding layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -395,7 +395,7 @@ contains
 
     call this%output(1,1)%zero_grad()
     ptr => pad1d(input(1,1), this%facets(1), this%pad(1), this%imethod)
-    call this%output(1,1)%assign_and_deallocate_source(ptr)
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_pad1d

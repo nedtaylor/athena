@@ -38,6 +38,8 @@ module athena__avgpool2d_layer
      !! Set hyperparameters for 2D average pooling layer
      procedure, pass(this) :: read => read_avgpool2d
      !! Read 2D average pooling layer from file
+     procedure, pass(this) :: build_from_onnx => build_from_onnx_avgpool2d
+     !! Build 2D average pooling layer from ONNX node
 
      procedure, pass(this) :: forward => forward_avgpool2d
      !! Forward propagation derived type handler
@@ -443,7 +445,7 @@ contains
     implicit none
 
     ! Arguments
-    class(avgpool2d_layer_type), intent(inout) :: this
+    class(avgpool2d_layer_type), intent(inout), target :: this
     !! Instance of the 2D average pooling layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -461,7 +463,7 @@ contains
     case default
        ptr => avgpool2d(input(1,1), this%pool, this%strd)
     end select
-    call this%output(1,1)%assign_and_deallocate_source(ptr)
+    call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 
   end subroutine forward_avgpool2d

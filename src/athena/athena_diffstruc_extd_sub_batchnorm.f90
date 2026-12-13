@@ -1,5 +1,6 @@
 submodule (athena__diffstruc_extd) athena__diffstruc_extd_submodule_batchnorm
   !! Submodule containing implementations for extended diffstruc array operations
+  use coreutils, only: encode_real32, decode_real32
 
 contains
 
@@ -26,6 +27,12 @@ contains
     output%variance = variance
     num_dims = size(input%shape)
     num_elements = product(input%shape(1:num_dims - 1))
+    allocate(output%self%int_meta2d(input%shape(num_dims) + 1, 2))
+    do c = 1, input%shape(num_dims)
+       output%self%int_meta2d(c, 1) = encode_real32(mean(c))
+       output%self%int_meta2d(c, 2) = encode_real32(variance(c))
+    end do
+    output%self%int_meta2d(input%shape(num_dims) + 1, 1) = encode_real32(epsilon)
     do concurrent(c = 1:input%shape(num_dims))
        do concurrent(s = 1:size(input%val,2), i = 1:num_elements)
           output%val(i + (c-1) * num_elements, s) = &
@@ -66,7 +73,9 @@ contains
     num_dims = size(input%shape)
     num_elements = product(input%shape(1:num_dims - 1))
     norm = real(num_elements * size(input%val,2), real32)
-    do concurrent(c = 1:input%shape(num_dims))
+    allocate(output%self%int_meta2d(input%shape(num_dims) + 1, 2))
+    output%self%int_meta2d(input%shape(num_dims) + 1, 1) = encode_real32(epsilon)
+    do c = 1, input%shape(num_dims)
        mu = 0._real32
        var = 0._real32
        mu = sum(input%val((c-1) * num_elements+1:c*num_elements,:)) / norm
@@ -80,6 +89,8 @@ contains
           output%mean(c) = mu
           output%variance(c) = var
        end if
+       output%self%int_meta2d(c, 1) = encode_real32(output%mean(c))
+       output%self%int_meta2d(c, 2) = encode_real32(output%variance(c))
 
        do concurrent(s = 1:size(input%val,2), i = 1:num_elements)
           output%val(i + (c-1) * num_elements, s) = &
@@ -88,16 +99,19 @@ contains
        end do
     end do
 
-    output%get_partial_left => get_partial_batchnorm_left
-    output%get_partial_left_val => get_partial_batchnorm_left_val
-    output%get_partial_right => get_partial_batchnorm_right
-    output%get_partial_right_val => get_partial_batchnorm_right_val
+    ! The context owns the node record, so graph metadata must be written to
+    ! the record (output%self), not to the local handle views.
+    output%self%value_partial_ok = .true.
+    output%self%get_partial_left => get_partial_batchnorm_left
+    output%self%get_partial_left_val => get_partial_batchnorm_left_val
+    output%self%get_partial_right => get_partial_batchnorm_right
+    output%self%get_partial_right_val => get_partial_batchnorm_right_val
     if(input%requires_grad .or. params%requires_grad)then
-       output%requires_grad = .true.
-       output%is_forward = input%is_forward .or. params%is_forward
-       output%operation = 'batchnorm'
-       output%left_operand => input
-       output%right_operand => params
+       output%self%requires_grad = .true.
+       output%self%is_forward = input%is_forward .or. params%is_forward
+       call set_operation(output%self, 'batchnorm')
+       output%self%left_operand => canonical(input)
+       output%self%right_operand => canonical(params)
     end if
 
   end function batchnorm
@@ -137,7 +151,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: i, c, s, num_dims, num_elements
@@ -147,43 +161,40 @@ contains
 
     input_shape = this%left_operand%shape
 
-    select type(this)
-    type is (batchnorm_array_type)
-       eps = this%epsilon
-       num_dims = size(this%shape)
-       num_elements = product(this%shape(1:num_dims - 1))
+    eps = decode_real32(this%int_meta2d(size(this%int_meta2d,1), 1))
+    num_dims = size(this%shape)
+    num_elements = product(this%shape(1:num_dims - 1))
 
-       output = 0._real32
+    output = 0._real32
 
-       allocate(x_hat(num_elements, size(upstream_grad,2)))
-       allocate(dx_hat(num_elements, size(upstream_grad,2)))
-       norm = real( &
-            product(input_shape(1:num_dims - 1)) * size(upstream_grad,2), &
-            real32 &
-       )
+    allocate(x_hat(num_elements, size(upstream_grad,2)))
+    allocate(dx_hat(num_elements, size(upstream_grad,2)))
+    norm = real( &
+         product(input_shape(1:num_dims - 1)) * size(upstream_grad,2), &
+         real32 &
+    )
 
-       do c = 1, input_shape(num_dims)
-          mu = this%mean(c)
-          var = this%variance(c)
+    do c = 1, input_shape(num_dims)
+       mu = decode_real32(this%int_meta2d(c, 1))
+       var = decode_real32(this%int_meta2d(c, 2))
 
-          ! Normalised input
-          x_hat = ( &
-               this%left_operand%val((c-1)*num_elements+1:c*num_elements,:) - &
-               mu &
-          ) / sqrt(var + eps)
+       ! Normalised input
+       x_hat = ( &
+            this%left_operand%val((c-1)*num_elements+1:c*num_elements,:) - &
+            mu &
+       ) / sqrt(var + eps)
 
-          ! Gradient of normalised input
-          dx_hat = upstream_grad((c-1)*num_elements+1:c*num_elements,:) * &
-               this%right_operand%val(c,1)
+       ! Gradient of normalised input
+       dx_hat = upstream_grad((c-1)*num_elements+1:c*num_elements,:) * &
+            this%right_operand%val(c,1)
 
-          ! Gradient wrt input
-          do concurrent(s = 1:size(upstream_grad,2), i = 1:num_elements)
-             output(i + (c-1)*num_elements,s) = &
-                  (1._real32 / (norm * sqrt(var + eps))) * &
-                  (norm * dx_hat(i,s) - sum(dx_hat) - x_hat(i,s) * sum(dx_hat * x_hat))
-          end do
+       ! Gradient wrt input
+       do concurrent(s = 1:size(upstream_grad,2), i = 1:num_elements)
+          output(i + (c-1)*num_elements,s) = &
+               (1._real32 / (norm * sqrt(var + eps))) * &
+               (norm * dx_hat(i,s) - sum(dx_hat) - x_hat(i,s) * sum(dx_hat * x_hat))
        end do
-    end select
+    end do
 
   end subroutine get_partial_batchnorm_left_val
 !-------------------------------------------------------------------------------
@@ -192,7 +203,7 @@ contains
     implicit none
 
     class(array_type), intent(in) :: this
-    real(real32), dimension(:,:), intent(in) :: upstream_grad
+    real(real32), dimension(:,:), contiguous, intent(in) :: upstream_grad
     real(real32), dimension(:,:), intent(out) :: output
 
     integer :: c, num_dims, num_elements
@@ -202,32 +213,29 @@ contains
 
     input_shape = this%left_operand%shape
 
-    select type(this)
-    type is (batchnorm_array_type)
-       eps = this%epsilon
-       num_dims = size(this%shape)
-       num_elements = product(this%shape(1:num_dims - 1))
+    eps = decode_real32(this%int_meta2d(size(this%int_meta2d,1), 1))
+    num_dims = size(this%shape)
+    num_elements = product(this%shape(1:num_dims - 1))
 
-       output = 0._real32
+    output = 0._real32
 
-       allocate(x_hat(num_elements, size(upstream_grad,2)))
+    allocate(x_hat(num_elements, size(upstream_grad,2)))
 
-       do c = 1, input_shape(num_dims)
-          mu = this%mean(c)
-          var = this%variance(c)
+    do c = 1, input_shape(num_dims)
+       mu = decode_real32(this%int_meta2d(c, 1))
+       var = decode_real32(this%int_meta2d(c, 2))
 
-          ! Normalised input
-          x_hat(:,:) = ( &
-               this%left_operand%val((c-1)*num_elements+1:c*num_elements,:) - mu &
-          ) / sqrt(var + eps)
+       ! Normalised input
+       x_hat(:,:) = ( &
+            this%left_operand%val((c-1)*num_elements+1:c*num_elements,:) - mu &
+       ) / sqrt(var + eps)
 
-          output(c,1) = &
-               sum(upstream_grad((c-1)*num_elements+1:c*num_elements,:) * x_hat)
-          output(c + input_shape(num_dims),1) = &
-               sum(upstream_grad((c-1)*num_elements+1:c*num_elements,:))
+       output(c,1) = &
+            sum(upstream_grad((c-1)*num_elements+1:c*num_elements,:) * x_hat)
+       output(c + input_shape(num_dims),1) = &
+            sum(upstream_grad((c-1)*num_elements+1:c*num_elements,:))
 
-       end do
-    end select
+    end do
 
   end subroutine get_partial_batchnorm_right_val
 !###############################################################################

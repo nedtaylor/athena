@@ -17,6 +17,7 @@ submodule(athena__base_layer) athena__base_layer_submodule
   !! - get_gradients*
   !! - set_gradients*
   use coreutils, only: stop_program, print_warning
+  use diffstruc, only: discard_sources
 
 contains
 
@@ -116,32 +117,20 @@ contains
     !! Attributes of the layer
 
     ! Local variables
-    character(256) :: buffer, fmt
+    character(256) :: buffer
     !! Buffer for formatting
 
     ! Allocate attributes array
-    allocate(attributes(4))
+    allocate(attributes(2))
     attributes(1)%name = "epsilon"
-    write(buffer,'("(",F0.6,")")') this%epsilon
+    write(buffer,'(F12.9)') this%epsilon
     attributes(1)%val = trim(adjustl(buffer))
     attributes(1)%type = "float"
 
     attributes(2)%name = "momentum"
-    write(buffer,'("(",F0.6,")")') this%momentum
+    write(buffer,'(F12.9)') this%momentum
     attributes(2)%val = trim(adjustl(buffer))
     attributes(2)%type = "float"
-
-    attributes(3)%name = "scale"
-    write(fmt,'("(",I0,"(1X,F0.6))")') this%num_channels
-    write(buffer,fmt) this%params(1)%val(1:this%num_channels,1)
-    attributes(3)%val = trim(adjustl(buffer))
-    attributes(3)%type = "float"
-
-    attributes(4)%name = "B"
-    write(fmt,'("(",I0,"(1X,F0.6))")') this%num_channels
-    write(buffer,fmt) this%params(1)%val(this%num_channels+1:2*this%num_channels,1)
-    attributes(4)%val = trim(adjustl(buffer))
-    attributes(4)%type = "float"
 
   end function get_attributes_batch
 !###############################################################################
@@ -213,6 +202,91 @@ contains
 
 
 !###############################################################################
+  pure module function supports_onnx_export_base(this) result(supported)
+    !! Return whether this layer can participate in ONNX export
+    implicit none
+
+    ! Arguments
+    class(base_layer_type), intent(in) :: this
+    !! Instance of the layer
+    logical :: supported
+    !! Whether the layer is exportable
+
+    if(this%onnx_exportable)then
+       supported = .true.
+       return
+    end if
+
+    select case(trim(this%type))
+    case('full', 'conv', 'pool', 'actv', 'flat', 'batc', 'drop', 'nop', &
+         'msgp')
+       supported = .true.
+    case default
+       supported = .false.
+    end select
+
+  end function supports_onnx_export_base
+!###############################################################################
+
+
+!###############################################################################
+  module subroutine export_onnx_layer_base( &
+       this, prefix, input_names, &
+       nodes, num_nodes, max_nodes, &
+       inits, num_inits, max_inits, &
+       status, errmsg, format, is_last_layer &
+  )
+    !! Default implementation: custom layers must override to export
+    use athena__misc_types, only: ATHENA_ONNX_UNSUPPORTED
+    implicit none
+
+    ! Arguments
+    class(base_layer_type), intent(in) :: this
+    !! Instance of the layer
+    character(*), intent(in) :: prefix
+    !! Node name prefix (e.g. "node_2")
+    character(*), dimension(:), intent(in) :: input_names
+    !! Fully-qualified upstream tensor names
+    type(onnx_node_type), intent(inout), dimension(:) :: nodes
+    !! Accumulator for ONNX nodes
+    integer, intent(inout) :: num_nodes
+    !! Current number of nodes
+    integer, intent(in) :: max_nodes
+    !! Maximum capacity
+    type(onnx_initialiser_type), intent(inout), dimension(:) :: inits
+    !! Accumulator for ONNX initialisers
+    integer, intent(inout) :: num_inits
+    !! Current number of initialisers
+    integer, intent(in) :: max_inits
+    !! Maximum capacity
+    integer, optional, intent(out) :: status
+    !! Export status
+    character(*), optional, intent(out) :: errmsg
+    !! Export error message
+    integer, optional, intent(in) :: format
+    !! Export format selector
+    logical, optional, intent(in) :: is_last_layer
+    !! Whether this is the last non-input layer
+
+    character(256) :: layer_name
+
+    if(allocated(this%name))then
+       layer_name = trim(this%name)
+    else
+       layer_name = trim(this%type)
+    end if
+
+    if(present(status)) status = ATHENA_ONNX_UNSUPPORTED
+    if(present(errmsg))then
+       errmsg = "layer '"//trim(layer_name)// &
+            "' does not provide an ONNX export implementation"
+    end if
+
+  end subroutine export_onnx_layer_base
+!###############################################################################
+
+
+!###############################################################################
   module subroutine emit_onnx_graph_inputs_base( &
        this, prefix, &
        graph_inputs, num_inputs &
@@ -278,7 +352,7 @@ contains
     else
        write(err_msg,'("Invalid size of input_shape in ",A,&
             &" expected (",I0,"), got (",I0,")")')  &
-            trim(this%name), this%input_rank, size(input_shape,dim=1)
+       trim(this%name), this%input_rank, size(input_shape,dim=1)
        call stop_program(err_msg)
        return
     end if
@@ -367,7 +441,7 @@ contains
     implicit none
 
     ! Arguments
-    class(base_layer_type), intent(inout) :: this
+    class(base_layer_type), intent(inout), target :: this
     !! Instance of the layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input data
@@ -465,6 +539,43 @@ contains
 
 
 !###############################################################################
+  module subroutine discard_history_base(this)
+    !! Release the expression history retained by the layer output
+    implicit none
+
+    ! Arguments
+    class(base_layer_type), intent(inout) :: this
+    !! Instance of the layer
+
+    ! Local variables
+    integer :: i, j
+    !! Loop indices
+
+    if(.not.allocated(this%output)) return
+    do i = 1, size(this%output,1)
+       do j = 1, size(this%output,2)
+          call discard_sources(this%output(i,j), leaves=.true.)
+       end do
+    end do
+
+  end subroutine discard_history_base
+!###############################################################################
+
+
+!###############################################################################
+  module subroutine reset_state_base(this)
+    !! Reset any persistent runtime state held by the layer
+    implicit none
+
+    ! Arguments
+    class(base_layer_type), intent(inout) :: this
+    !! Instance of the layer
+
+  end subroutine reset_state_base
+!###############################################################################
+
+
+!###############################################################################
   module subroutine reduce_learnable(this, input)
     !! Merge two learnable layers via summation
     implicit none
@@ -485,11 +596,14 @@ contains
           return
        end if
        do i = 1, size(this%params,1)
-          this%params(i) = this%params(i) + input%params(i)
+          ! Sum the values in place so the parameters stay root variables of
+          ! the graph (assigning an expression into a bound handle would turn
+          ! them into operation nodes).
+          this%params(i)%val = this%params(i)%val + input%params(i)%val
           if(associated(this%params(i)%grad).and.&
                associated(input%params(i)%grad))then
-             this%params(i)%grad = this%params(i)%grad + &
-                  input%params(i)%grad
+             this%params(i)%grad%val = this%params(i)%grad%val + &
+                  input%params(i)%grad%val
           end if
        end do
     else
@@ -498,6 +612,28 @@ contains
     end if
 
   end subroutine reduce_learnable
+!###############################################################################
+
+
+!###############################################################################
+  module subroutine reset_gradients_learnable(this)
+    !! Reset the parameter gradients of a learnable layer
+    implicit none
+
+    ! Arguments
+    class(learnable_layer_type), intent(inout) :: this
+    !! Instance of the layer
+
+    ! Local variables
+    integer :: i
+    !! Loop index
+
+    if(.not.allocated(this%params)) return
+    do i = 1, size(this%params)
+       if(this%params(i)%allocated) call this%params(i)%zero_grad()
+    end do
+
+  end subroutine reset_gradients_learnable
 !###############################################################################
 
 
@@ -523,13 +659,24 @@ contains
           return
        end if
        do i = 1, size(a%params,1)
-          output%params(i)%grad => null()
-          output%params(i) = a%params(i) + b%params(i)
+          ! `output = a` copied the parameter handles, which shares a's
+          ! context-owned records. Break that binding and allocate an
+          ! independent record before writing the summed values.
+          output%params(i)%id = 0
+          output%params(i)%allocated = .false.
+          output%params(i)%self => null()
+          call output%params(i)%allocate( &
+               array_shape=[a%params(i)%shape, size(a%params(i)%val,2)], &
+               source=a%params(i)%val, &
+               sample_dependent=a%params(i)%is_sample_dependent, &
+               temporary=a%params(i)%is_temporary &
+          )
+          call output%params(i)%set_requires_grad(a%params(i)%requires_grad)
+          output%params(i)%val = a%params(i)%val + b%params(i)%val
           if(associated(a%params(i)%grad).and.&
                associated(b%params(i)%grad))then
-             allocate(output%params(i)%grad)
-             output%params(i)%grad = a%params(i)%grad + &
-                  b%params(i)%grad
+             output%params(i)%grad%val = a%params(i)%grad%val + &
+                  b%params(i)%grad%val
           end if
        end do
     else

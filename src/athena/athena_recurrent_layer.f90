@@ -54,6 +54,8 @@ module athena__recurrent_layer
      procedure, pass(this) :: read => read_recurrent
      procedure, pass(this) :: forward => forward_recurrent
      procedure, pass(this) :: reset_state => reset_state_recurrent
+     procedure, pass(this) :: export_onnx_layer => export_onnx_recurrent
+     !! Emit a standard ONNX RNN node
   end type recurrent_layer_type
 
   interface recurrent_layer_type
@@ -146,21 +148,23 @@ contains
     !! Instance of the recurrent layer
 
     ! Local variables
-    integer :: verbose_ = 0
+    integer :: verbose_
     !! Verbosity level
-    logical :: use_bias_ = .true.
+    logical :: use_bias_
     !! Whether to use bias
     class(base_actv_type), allocatable :: activation_
     !! Activation function
     class(base_init_type), allocatable :: kernel_initialiser_, bias_initialiser_
     !! Kernel and bias initialisers
 
+    verbose_ = 0
     if(present(verbose)) verbose_ = verbose
 
 
     !---------------------------------------------------------------------------
     ! Set use_bias
     !---------------------------------------------------------------------------
+    use_bias_ = .true.
     if(present(use_bias)) use_bias_ = use_bias
 
 
@@ -239,10 +243,11 @@ contains
     character(len=256) :: buffer
 
 
-    this%name = "recu"
+    this%name = "recurrent"
     this%type = "recurrent"
     this%input_rank = 1
     this%output_rank = 1
+    this%onnx_exportable = .true.
     this%use_bias = use_bias
     this%hidden_size = hidden_size
     if(allocated(this%activation)) deallocate(this%activation)
@@ -332,12 +337,10 @@ contains
     end if
     call this%params(1)%allocate([this%weight_shape(:,1), 1])
     call this%params(1)%set_requires_grad(.true.)
-    this%params(1)%fix_pointer = .true.
     this%params(1)%is_sample_dependent = .false.
     this%params(1)%is_temporary = .false.
     call this%params(2)%allocate([this%weight_shape(:,2), 1])
     call this%params(2)%set_requires_grad(.true.)
-    this%params(2)%fix_pointer = .true.
     this%params(2)%is_sample_dependent = .false.
     this%params(2)%is_temporary = .false.
 
@@ -346,12 +349,10 @@ contains
        num_inputs = num_inputs + 2 * this%hidden_size
        call this%params(3)%allocate([this%bias_shape(1), 1])
        call this%params(3)%set_requires_grad(.true.)
-       this%params(3)%fix_pointer = .true.
        this%params(3)%is_sample_dependent = .false.
        this%params(3)%is_temporary = .false.
        call this%params(4)%allocate([this%bias_shape(2), 1])
        call this%params(4)%set_requires_grad(.true.)
-       this%params(4)%fix_pointer = .true.
        this%params(4)%is_sample_dependent = .false.
        this%params(4)%is_temporary = .false.
     end if
@@ -420,7 +421,7 @@ contains
     write(unit,'(3X,"HIDDEN_SIZE = ",I0)') this%hidden_size
 
     write(unit,'(3X,"USE_BIAS = ",L1)') this%use_bias
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -682,12 +683,139 @@ contains
 
 
 !###############################################################################
+  subroutine export_onnx_recurrent( &
+       this, prefix, input_names, &
+       nodes, num_nodes, max_nodes, &
+       inits, num_inits, max_inits, &
+       status, errmsg, format, is_last_layer)
+    !! Emit a standard ONNX RNN node for this layer
+    use coreutils, only: to_lower
+    use athena__onnx_utils, only: emit_node, encode_string_base64, &
+         col_to_row_major_2d
+    use athena__onnx_nop_utils, only: emit_float_initialiser
+    use athena__misc_types, only: ATHENA_ONNX_OK, ATHENA_ONNX_INVALID, &
+         ATHENA_ONNX_UNSUPPORTED
+    implicit none
+
+    ! Arguments
+    class(recurrent_layer_type), intent(in) :: this
+    character(*), intent(in) :: prefix
+    character(*), dimension(:), intent(in) :: input_names
+    type(onnx_node_type), intent(inout), dimension(:) :: nodes
+    integer, intent(inout) :: num_nodes
+    integer, intent(in) :: max_nodes
+    type(onnx_initialiser_type), intent(inout), dimension(:) :: inits
+    integer, intent(inout) :: num_inits
+    integer, intent(in) :: max_inits
+    integer, optional, intent(out) :: status
+    character(*), optional, intent(out) :: errmsg
+    integer, optional, intent(in) :: format
+    logical, optional, intent(in) :: is_last_layer
+
+    character(32) :: onnx_activation
+    character(256) :: direction_b64
+    character(64) :: buffer
+    character(4096) :: attr_json
+    real(real32), allocatable :: bias_data(:), row_data(:)
+
+    if(present(status)) status = ATHENA_ONNX_OK
+    if(present(errmsg)) errmsg = ''
+
+    if(size(input_names).lt.1)then
+       if(present(status)) status = ATHENA_ONNX_INVALID
+       if(present(errmsg)) errmsg = 'recurrent ONNX export has no input'
+       return
+    end if
+    if(associated(this%hidden_state))then
+       if(present(status)) status = ATHENA_ONNX_UNSUPPORTED
+       if(present(errmsg))then
+          errmsg = 'recurrent ONNX export requires a reset hidden state; ' // &
+               'the exported RNN represents a zero-initial-state single step'
+       end if
+       return
+    end if
+
+    select case(trim(to_lower(this%activation%name)))
+    case('tanh')
+       onnx_activation = 'Tanh'
+    case('relu')
+       onnx_activation = 'Relu'
+    case('sigmoid')
+       onnx_activation = 'Sigmoid'
+    case('leaky_relu')
+       onnx_activation = 'LeakyRelu'
+    case default
+       if(present(status)) status = ATHENA_ONNX_UNSUPPORTED
+       if(present(errmsg))then
+          errmsg = 'recurrent ONNX export does not support activation ''' // &
+               trim(this%activation%name) // ''''
+       end if
+       return
+    end select
+
+    allocate(row_data(size(this%params(1)%val,1)))
+    call col_to_row_major_2d( &
+         this%params(1)%val(:,1), row_data, &
+         this%hidden_size, this%input_size)
+    call emit_float_initialiser( &
+         trim(prefix)//'_W', row_data, &
+         [1, this%hidden_size, this%input_size], inits, num_inits)
+    deallocate(row_data)
+
+    allocate(row_data(size(this%params(2)%val,1)))
+    call col_to_row_major_2d( &
+         this%params(2)%val(:,1), row_data, &
+         this%hidden_size, this%hidden_size)
+    call emit_float_initialiser( &
+         trim(prefix)//'_R', row_data, &
+         [1, this%hidden_size, this%hidden_size], inits, num_inits)
+    deallocate(row_data)
+    if(this%use_bias)then
+       allocate(bias_data(2*this%hidden_size))
+       bias_data(1:this%hidden_size) = this%params(3)%val(:,1)
+       bias_data(this%hidden_size+1:2*this%hidden_size) = &
+            this%params(4)%val(:,1)
+       call emit_float_initialiser( &
+            trim(prefix)//'_B', bias_data, [1, 2*this%hidden_size], &
+            inits, num_inits)
+       deallocate(bias_data)
+    end if
+
+    write(buffer,'(I0)') this%hidden_size
+    call encode_string_base64('forward', direction_b64)
+    attr_json = '        "attribute": [' // &
+         '{"name": "hidden_size", "i": "'//trim(buffer)//'", ' // &
+         '"type": "INT"}, ' // &
+         '{"name": "direction", "s": "'//trim(direction_b64)//'", ' // &
+         '"type": "STRING"}, ' // &
+         '{"name": "activations", "strings": ["'// &
+              trim(onnx_activation)//'"], "type": "STRINGS"}]'
+
+    if(this%use_bias)then
+       call emit_node( &
+            'RNN', trim(prefix), trim(prefix)//'_output', trim(attr_json), &
+            nodes, num_nodes, &
+            in1=trim(input_names(1)), in2=trim(prefix)//'_W', &
+            in3=trim(prefix)//'_R', in4=trim(prefix)//'_B')
+    else
+       call emit_node( &
+            'RNN', trim(prefix), trim(prefix)//'_output', trim(attr_json), &
+            nodes, num_nodes, &
+            in1=trim(input_names(1)), in2=trim(prefix)//'_W', &
+            in3=trim(prefix)//'_R')
+    end if
+
+  end subroutine export_onnx_recurrent
+!###############################################################################
+
+
+!###############################################################################
   subroutine forward_recurrent(this, input)
     !! Forward propagation
     implicit none
 
     ! Arguments
-    class(recurrent_layer_type), intent(inout) :: this
+    class(recurrent_layer_type), intent(inout), target :: this
     !! Instance of the recurrent layer
     class(array_type), dimension(:,:), intent(in) :: input
     !! Input values
@@ -719,7 +847,7 @@ contains
     ! Apply activation function to activation
     !---------------------------------------------------------------------------
     call this%output(1,1)%zero_grad()
-    if(trim(this%activation%name) .ne. "none")then
+    if(.not. this%activation%is_none)then
        ptr => this%activation%apply(ptr)
     end if
     this%hidden_state => ptr

@@ -129,6 +129,9 @@ contains
           else
              this%apply_scaling = .false.
           end if
+       case("axis")
+          ! Athena always applies softmax over the feature axis; accept and
+          ! ignore the standard ONNX axis attribute.
        case("name")
           if(trim(attributes(i)%val) .ne. trim(this%name))then
              call print_warning( &

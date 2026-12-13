@@ -8,5 +8,5 @@ source-dir="src"
 
 [dependencies]
 atomstruc = { git = "https://github.com/nedtaylor/atomstruc", branch = "column-major-order" }
-diffstruc = { git = "https://github.com/nedtaylor/diffstruc", tag = "v1.2.0" }
+diffstruc = { git = "https://github.com/nedtaylor/diffstruc", tag = "v2.0.0" }
 graphstruc = { git = "https://github.com/nedtaylor/graphstruc", tag = "v0.2.1" }

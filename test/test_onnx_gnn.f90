@@ -21,6 +21,24 @@ program test_onnx_gnn
 
 
 !-------------------------------------------------------------------------------
+! Text save/read round-trip.
+!-------------------------------------------------------------------------------
+  block
+    type(network_type) :: text_network
+    integer :: unit
+
+    call network%print('test_gnn_model.txt')
+    call text_network%read('test_gnn_model.txt')
+    call compile_gnn_network(text_network)
+    output_new = evaluate_graph_network(text_network, graphs)
+    call require_close(output_new, output_ref, &
+         'text round-trip changed Kipf network output')
+    open(newunit=unit, file='test_gnn_model.txt')
+    close(unit, status='delete')
+  end block
+
+
+!-------------------------------------------------------------------------------
 ! Round-trip with ATHENA GNN metadata.
 !-------------------------------------------------------------------------------
   call write_onnx('test_gnn_model.json', network)

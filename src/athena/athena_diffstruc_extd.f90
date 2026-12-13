@@ -1,17 +1,25 @@
 module athena__diffstruc_extd
-  !! Module for extended differential structure types for Athena
+  !! Module for extended differential structure types for athena
   use coreutils, only: real32
-  use diffstruc, only: array_type
+  use diffstruc, only: array_type, canonical, gemm, context_of, get_num_threads, &
+       effective_threads, set_operation
   use athena__misc_types, only: facets_type
+#ifdef _OPENMP
+  use omp_lib, only: omp_set_num_threads
+#endif
   implicit none
-
 
   private
 
   public :: array_ptr_type
   public :: add_layers, concat_layers
+  public :: release_data
   public :: add_bias
-  public :: piecewise, softmax, swish
+  public :: add_bias_relu, add_bias_softmax
+  public :: piecewise, softmax, swish, softplus
+  public :: topk_renorm
+  public :: moe_combine
+  public :: multihead_attention
   public :: huber
   public :: avgpool1d, avgpool2d, avgpool3d
   public :: maxpool1d, maxpool2d, maxpool3d
@@ -61,6 +69,18 @@ module athena__diffstruc_extd
 
 
 !-------------------------------------------------------------------------------
+! Data handling
+!-------------------------------------------------------------------------------
+  interface
+     module subroutine release_data(data)
+       !! Release context records owned by the data.
+       class(*), allocatable, dimension(:,:), intent(inout) :: data
+     end subroutine release_data
+  end interface
+!-------------------------------------------------------------------------------
+
+
+!-------------------------------------------------------------------------------
 ! Activation functions and other operations
 !-------------------------------------------------------------------------------
   interface
@@ -71,6 +91,24 @@ module athena__diffstruc_extd
        logical, intent(in), optional :: dim_act_on_shape
        type(array_type), pointer :: output
      end function add_bias
+
+     module function add_bias_relu(input, bias, dim) result(output)
+       !! Add a bias broadcast over dimension dim and apply ReLU
+       class(array_type), intent(in), target :: input
+       class(array_type), intent(in), target :: bias
+       integer, intent(in) :: dim
+       type(array_type), pointer :: output
+     end function add_bias_relu
+
+     module function add_bias_softmax(input, bias, dim) result(output)
+       !! Add a bias broadcast over dimension dim and apply softmax
+       !! (dim must be 1)
+       class(array_type), intent(in), target :: input
+       class(array_type), intent(in), target :: bias
+       integer, intent(in) :: dim
+       type(array_type), pointer :: output
+     end function add_bias_softmax
+
   end interface
 
   interface piecewise
@@ -90,12 +128,65 @@ module athena__diffstruc_extd
      end function softmax_array
   end interface
 
+  interface topk_renorm
+     module function topk_renorm_array(input, top_k) result(output)
+       !! Keep the largest `top_k` probabilities per sample and renormalise.
+       !! The selection mask is treated as a constant in the backward pass;
+       !! gradients flow through the selected probabilities.
+       class(array_type), intent(in), target :: input
+       integer, intent(in) :: top_k
+       type(array_type), pointer :: output
+     end function topk_renorm_array
+  end interface
+
+  interface moe_combine
+     module function moe_combine_array( &
+          gates, experts, num_experts, num_features &
+     ) result(output)
+       !! Mixture-of-experts weighted sum:
+       !!   output(f,s) = sum_e gates(e,s) * experts(e*F+f,s)
+       !! `experts` stacks the expert outputs along the first dimension.
+       class(array_type), intent(in), target :: gates
+       class(array_type), intent(in), target :: experts
+       integer, intent(in) :: num_experts, num_features
+       type(array_type), pointer :: output
+     end function moe_combine_array
+  end interface
+
+  interface multihead_attention
+     module function multihead_attention_array( &
+          qkv, num_heads, head_dim, causal &
+     ) result(output)
+       !! Multi-head scaled dot-product self-attention.
+       !! `qkv` contains fused Q, K and V blocks of shape
+       !! `[3*num_heads*head_dim, seq_len]`. The result has shape
+       !! `[num_heads*head_dim, seq_len]`.
+       class(array_type), intent(in), target :: qkv
+       integer, intent(in) :: num_heads, head_dim
+       logical, intent(in) :: causal
+       type(array_type), pointer :: output
+     end function multihead_attention_array
+  end interface
+
   interface swish
      module function swish_array(input, beta) result(output)
        class(array_type), intent(in), target :: input
        real(real32), intent(in) :: beta
        type(array_type), pointer :: output
      end function swish_array
+  end interface
+
+  interface softplus
+     module function softplus_array(input) result(output)
+       class(array_type), intent(in), target :: input
+       type(array_type), pointer :: output
+     end function softplus_array
+
+     module function softplus_scaled_array(input, beta, threshold) result(output)
+       class(array_type), intent(in), target :: input
+       real(real32), intent(in) :: beta, threshold
+       type(array_type), pointer :: output
+     end function softplus_scaled_array
   end interface
 !-------------------------------------------------------------------------------
 

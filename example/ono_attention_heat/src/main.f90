@@ -16,8 +16,8 @@ program orthogonal_attention_heat
   !!
   !! ## Reference
   !!
-  !! Luo et al., "Improved Operator Learning by Orthogonal Attention",
-  !! arXiv:2310.12487v4, 2024.
+  !! Xiao et al., "Improved Operator Learning by Orthogonal Attention",
+  !! arXiv:2310.12487v4, 2023.
   use athena
   use coreutils, only: real32
   use constants_mnist, only: pi
@@ -164,7 +164,7 @@ program orthogonal_attention_heat
 
         call network%set_batch_size(1)
         call network%forward(inp)
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
         if(.not.allocated(network%expected_array))then
            allocate(network%expected_array(1,1))
         else

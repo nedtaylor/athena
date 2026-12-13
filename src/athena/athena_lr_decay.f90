@@ -14,9 +14,9 @@ module athena__learning_rate_decay
 
 !-------------------------------------------------------------------------------
 
-  type base_lr_decay_type
+  type :: base_lr_decay_type
      !! Type for learning rate decay
-     character(len=20) :: name
+     character(len=20) :: name = ''
      !! Name of the learning rate decay type
      real(real32) :: initial_learning_rate
      !! Initial learning rate

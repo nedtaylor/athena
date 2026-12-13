@@ -13,8 +13,9 @@ module athena__activation_gaussian
   !! Properties: Smooth, symmetric, max at \(x=\mu\)
   !! Used in Radial Basis Function (RBF) networks
   !! Responds strongly to inputs near \(\mu\)
-  use coreutils, only: real32, print_warning
-  use diffstruc, only: array_type, gaussian, operator(*)
+  use coreutils, only: real32, print_warning, pi
+  use diffstruc, only: array_type, exp, operator(*), operator(-), &
+       operator(/), operator(**)
   use athena__misc_types, only: base_actv_type
   use athena__misc_types, only: onnx_attribute_type
   implicit none
@@ -217,11 +218,15 @@ contains
     type(array_type), pointer :: output
     !! Gaussian activated output values
 
-    if(this%apply_scaling)then
-       output => gaussian(val, this%mu, this%sigma) * this%scale
-    else
-       output => gaussian(val, this%mu, this%sigma)
-    end if
+    real(real32), parameter :: inv_sqrt_two_pi = &
+         1.0_real32 / sqrt(2.0_real32 * pi)
+
+    ! Build the Gaussian from core diffstruc operations. This keeps the
+    ! derivative in the graph and avoids relying on the library's Gaussian
+    ! operation, which is not available in the handle-based API.
+    output => exp( -0.5_real32 * ((val - this%mu) / this%sigma)**2 ) * &
+         (inv_sqrt_two_pi / this%sigma)
+    if(this%apply_scaling) output => output * this%scale
 
   end function apply_gaussian
 !###############################################################################

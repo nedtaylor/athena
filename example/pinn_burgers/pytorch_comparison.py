@@ -4,11 +4,15 @@
 # The code can optionally read initial parameter values and data from athena output files for comparison.
 
 # %%
+import time
+
 import torch
 import torch.nn as nn
 import torch.optim as optim
 import numpy as np
 import matplotlib.pyplot as plt
+
+total_start = time.perf_counter()
 
 # %%
 single_thread_cpu = True
@@ -151,6 +155,7 @@ print("total number of parameters", pytorch_total_params)
 
 # %% Train the model
 
+train_start = time.perf_counter()
 for epoch in range(num_epochs):
     optimizer.zero_grad()
     loss = loss_func(model)
@@ -160,7 +165,9 @@ for epoch in range(num_epochs):
     if (epoch+1) % 1 == 0:
         print(f'Epoch {epoch+1}/{num_epochs}, Loss: {loss.item():.5e}')
 
+train_time = time.perf_counter() - train_start
 print("Training complete!")
+print(f"training_time_s={train_time:.6f}")
 
 
 # %% Plot the results
@@ -177,6 +184,7 @@ else:
 XT = np.hstack((X.flatten()[:, None], T.flatten()[:, None]))
 XT_tensor = torch.tensor(XT, dtype=torch.float32).to(device)
 
+test_start = time.perf_counter()
 if output_from_athena:
     # read file from u_pred.txt as X, T, u_pred
     u_pred = fort_data[:, 2].reshape(N_t, N_x)
@@ -186,6 +194,9 @@ else:
     with torch.no_grad():
         u_pred = model(XT_tensor).cpu().numpy().reshape(N_t, N_x)
     label = "pytorch"
+test_time = time.perf_counter() - test_start
+print(f"testing_time_s={test_time:.6f}")
+print(f"total_time_s={time.perf_counter() - total_start:.6f}")
 
 
 plt.figure(figsize=(8, 5))

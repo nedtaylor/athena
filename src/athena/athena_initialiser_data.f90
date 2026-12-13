@@ -51,21 +51,24 @@ contains
 
     initialiser%name = "data"
     allocate(initialiser%data(size(data)))
+    ! Assign to the array as a whole rather than an array section: gfortran
+    ! miscompiles section assignment from an array-valued function result at
+    ! high optimisation levels, leaving the trailing elements uninitialised.
     select rank(data)
     rank(0)
        initialiser%data(1) = data
     rank(1)
-       initialiser%data(:) = data(:)
+       initialiser%data = data
     rank(2)
-       initialiser%data(:) = reshape(data, [size(data)])
+       initialiser%data = reshape(data, [size(data)])
     rank(3)
-       initialiser%data(:) = reshape(data, [size(data)])
+       initialiser%data = reshape(data, [size(data)])
     rank(4)
-       initialiser%data(:) = reshape(data, [size(data)])
+       initialiser%data = reshape(data, [size(data)])
     rank(5)
-       initialiser%data(:) = reshape(data, [size(data)])
+       initialiser%data = reshape(data, [size(data)])
     rank(6)
-       initialiser%data(:) = reshape(data, [size(data)])
+       initialiser%data = reshape(data, [size(data)])
     rank default
        call stop_program("initialiser_data_setup: Unsupported rank of data array")
     end select

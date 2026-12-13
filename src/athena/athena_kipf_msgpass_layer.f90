@@ -363,7 +363,6 @@ contains
        call this%params(t)%set_requires_grad(.true.)
        this%params(t)%is_sample_dependent = .false.
        this%params(t)%is_temporary = .false.
-       this%params(t)%fix_pointer = .true.
     end do
 
 
@@ -420,7 +419,7 @@ contains
          this%num_time_steps + 1
     write(unit,fmt) this%num_vertex_features
 
-    if(this%activation%name .ne. 'none')then
+    if(.not. this%activation%is_none)then
        call this%activation%print_to_unit(unit)
     end if
 
@@ -557,7 +556,7 @@ contains
     if(num_time_steps.gt.0 .and. num_time_steps.ne.size(num_vertex_features,1)-1)then
        write(err_msg,'("NUM_TIME_STEPS = ",I0," does not match length of "// &
             &"NUM_VERTEX_FEATURES = ",I0)') num_time_steps, &
-            size(num_vertex_features,1)-1
+       size(num_vertex_features,1)-1
        call stop_program(err_msg)
        return
     end if
@@ -751,7 +750,8 @@ contains
             this%activation%name, &
             nodes, num_nodes, max_nodes, &
             inits, num_inits, max_inits, &
-            cur_vertex_name &
+            cur_vertex_name, &
+            this%activation &
        )
     end do
 
@@ -768,7 +768,7 @@ contains
   subroutine emit_kipf_timestep( &
        prefix, t, nv_in, nv_out, weight_data, activation_name, &
        nodes, num_nodes, max_nodes, &
-       inits, num_inits, max_inits, vertex_out)
+       inits, num_inits, max_inits, vertex_out, activation)
     !! Emit ONNX nodes for one Kipf GCN time step.
     use athena__onnx_utils, only: emit_node, emit_constant_int64, &
          emit_constant_float, emit_activation_node
@@ -789,6 +789,8 @@ contains
     integer, intent(inout) :: num_inits
     integer, intent(in) :: max_inits
     character(128), intent(out) :: vertex_out
+    class(base_actv_type), intent(in) :: activation
+    !! Activation supplying standard ONNX attributes
 
     ! Local variables
     character(128) :: tp, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7
@@ -798,7 +800,7 @@ contains
          '        "attribute": [{"name": "axis", "i": "0", "type": "INT"}]'
     character(len=*), parameter :: onnx_transpose_10_attr = &
          '        "attribute": [{"name": "perm", "ints": ["1", "0"], ' // &
-         '"type": "INTS"}]'
+              '"type": "INTS"}]'
     character(len=*), parameter :: onnx_cast_float_attr = &
          '        "attribute": [{"name": "to", "i": "1", "type": "INT"}]'
 
@@ -896,7 +898,7 @@ contains
     ! --- Step 5: Activation ---
     if(trim(activation_name) .ne. 'none')then
        call emit_activation_node(activation_name, trim(tp), trim(tmp3), &
-            nodes, num_nodes, max_nodes)
+            nodes, num_nodes, max_nodes, activation=activation)
        vertex_out = trim(nodes(num_nodes)%outputs(1))
     else
        vertex_out = trim(tmp3)
@@ -949,10 +951,14 @@ contains
           !      this%message(t,s), this%params(t), this%graph(s)%adj_ia &
           ! )
           ptr3 => matmul( this%params(t), ptr2 )
-          ptr1 => this%activation%apply( ptr3 )
+          if(this%activation%is_none)then
+             ptr1 => ptr3
+          else
+             ptr1 => this%activation%apply( ptr3 )
+          end if
        end do
        call this%output(1,s)%zero_grad()
-       call this%output(1,s)%assign_and_deallocate_source(ptr1)
+       call this%output(1,s)%assign_replacing_history(ptr1)
        this%output(1,s)%is_temporary = .false.
     end do
 

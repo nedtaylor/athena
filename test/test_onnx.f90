@@ -24,6 +24,25 @@ program test_onnx
 ! Round-trip through ONNX JSON and compare predictions.
 !-------------------------------------------------------------------------------
   call write_onnx('test_model.json', network)
+
+  block
+    logical :: found_opset
+    character(512) :: line
+    integer :: ios, file_unit
+    found_opset = .false.
+    open(newunit=file_unit, file='test_model.json', status='old', action='read')
+    do
+       read(file_unit,'(A)',iostat=ios) line
+       if(ios .ne. 0) exit
+       if(index(line,'"version": "28"') .gt. 0)then
+          found_opset = .true.
+          exit
+       end if
+    end do
+    close(file_unit)
+    call require(found_opset, 'ONNX export did not declare opset 28')
+  end block
+
   network_imported = read_onnx('test_model.json', verbose=0)
   call compile_standard_network(network_imported)
 
@@ -107,14 +126,14 @@ contains
     type(network_type), intent(inout) :: net
     real(real32), intent(in) :: input_data(:,:,:,:)
     real(real32), allocatable :: output(:,:)
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     type(array_type), pointer :: input_array(:,:)
 #else
     type(array_type) :: input_array(1,1)
 #endif
     integer :: leaf_id
 
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     allocate(input_array(1,1))
 #endif
     call input_array(1,1)%allocate( &
@@ -125,7 +144,7 @@ contains
     leaf_id = net%auto_graph%vertex(net%leaf_vertices(1))%id
     allocate(output, source=net%model(leaf_id)%layer%output(1,1)%val)
     call input_array(1,1)%deallocate()
-#ifdef __INTEL_COMPILER
+#ifdef __INTEL_LLVM_COMPILER
     deallocate(input_array)
 #endif
   end function evaluate_standard_network
