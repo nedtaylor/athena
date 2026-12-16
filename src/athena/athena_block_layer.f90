@@ -7,7 +7,6 @@ module athena__block_layer
   use athena__clipper, only: clip_type
   use athena__container_layer, only: container_layer_type, &
        list_of_layer_types, allocate_list_of_layer_types
-  use athena__diffstruc_extd, only: batchnorm_array_type
   use diffstruc, only: array_type, operator(*)
   use diffstruc, only: array_type, discard_sources
   implicit none
@@ -1186,17 +1185,7 @@ contains
     !---------------------------------------------------------------------------
     ! Expose the final output as a distinct temporary expression
     !---------------------------------------------------------------------------
-    ! Use select type so the identity multiply receives a non-polymorphic
-    ! array_type actual (a polymorphic component actual crashes gfortran).
-    select type(last_output => this%layers(size(this%layers))%layer%output(1,1))
-    type is(array_type)
-       ptr => last_output * 1._real32
-    type is(batchnorm_array_type)
-       ptr => last_output * 1._real32
-    class default
-       call stop_program("forward_block: unsupported output type")
-       return
-    end select
+    ptr => this%layers(size(this%layers))%layer%output(1,1) * 1._real32
     call this%output(1,1)%assign_replacing_history(ptr)
     this%output(1,1)%is_temporary = .false.
 

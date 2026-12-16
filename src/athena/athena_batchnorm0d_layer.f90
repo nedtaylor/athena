@@ -710,13 +710,7 @@ contains
        )
 
     end select
-    select type(output => this%output(1,1))
-    type is(batchnorm_array_type)
-       call output%assign_shallow(ptr)
-       output%epsilon = ptr%epsilon
-       output%mean = ptr%mean
-       output%variance = ptr%variance
-    end select
+    call this%output(1,1)%assign_shallow(ptr)
     deallocate(ptr)
     this%output(1,1)%is_temporary = .false.
 

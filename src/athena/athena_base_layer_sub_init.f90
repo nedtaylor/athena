@@ -6,7 +6,6 @@ submodule(athena__base_layer) athena__base_layer_submodule_init
   !! types from which all other layer types are derived. The submodule
   !! contains the implementation of the initialisation procedures
   use coreutils, only: stop_program
-  use athena__diffstruc_extd, only: batchnorm_array_type
 
 contains
 
@@ -364,7 +363,7 @@ contains
        return
     end if
     if(allocated(this%output)) deallocate(this%output)
-    allocate( batchnorm_array_type :: this%output(1,1) )
+    allocate( this%output(1,1) )
 
   end subroutine init_batch
 !###############################################################################

@@ -62,7 +62,7 @@ module athena__base_layer
      character(20) :: subtype = repeat(" ",20)
      type(graph_type), allocatable, dimension(:) :: graph
      !! Graph structure of input data
-     class(array_type), allocatable, dimension(:,:) :: output
+     type(array_type), allocatable, dimension(:,:) :: output
      !! Output
      integer, allocatable, dimension(:) :: input_shape
      !! Input shape
