@@ -1,6 +1,38 @@
 program test_io_layer_matrix
   use coreutils, only: real32
-  use athena
+  use athena__misc_types, only: ATHENA_ONNX_OK, ATHENA_ONNX_UNSUPPORTED
+  use athena__actv_layer, only: actv_layer_type
+  use athena__add_layer, only: add_layer_type
+  use athena__avgpool1d_layer, only: avgpool1d_layer_type
+  use athena__avgpool2d_layer, only: avgpool2d_layer_type
+  use athena__avgpool3d_layer, only: avgpool3d_layer_type
+  use athena__optimiser, only: base_optimiser_type
+  use athena__batchnorm0d_layer, only: batchnorm0d_layer_type
+  use athena__batchnorm1d_layer, only: batchnorm1d_layer_type
+  use athena__batchnorm2d_layer, only: batchnorm2d_layer_type
+  use athena__batchnorm3d_layer, only: batchnorm3d_layer_type
+  use athena__block_layer, only: block_layer_type
+  use athena__concat_layer, only: concat_layer_type
+  use athena__container_layer, only: container_layer_type
+  use athena__conv1d_layer, only: conv1d_layer_type
+  use athena__conv2d_layer, only: conv2d_layer_type
+  use athena__conv3d_layer, only: conv3d_layer_type
+  use athena__dropblock2d_layer, only: dropblock2d_layer_type
+  use athena__dropblock3d_layer, only: dropblock3d_layer_type
+  use athena__dropout_layer, only: dropout_layer_type
+  use athena__flatten_layer, only: flatten_layer_type
+  use athena__full_layer, only: full_layer_type
+  use athena__input_layer, only: input_layer_type
+  use athena__maxpool1d_layer, only: maxpool1d_layer_type
+  use athena__maxpool2d_layer, only: maxpool2d_layer_type
+  use athena__maxpool3d_layer, only: maxpool3d_layer_type
+  use athena__network, only: network_type
+  use athena__pad1d_layer, only: pad1d_layer_type
+  use athena__pad2d_layer, only: pad2d_layer_type
+  use athena__pad3d_layer, only: pad3d_layer_type
+  use athena__onnx, only: read_onnx, read_onnx_into, write_onnx
+  use athena__reshape_layer, only: reshape_layer_type
+  use diffstruc, only: array_type
   implicit none
 
   logical :: success

@@ -1,11 +1,15 @@
 program test_multihead_attention_layer
   !! Tests for the transformer multi-head self-attention layer
   use coreutils, only: real32
-  use athena, only: &
-       multihead_attention_layer_type, read_multihead_attention_layer, &
-       orthogonal_nop_block_type, &
-       base_layer_type, network_type, input_layer_type, &
-       sgd_optimiser_type, write_onnx, ATHENA_ONNX_OK
+  use athena__multihead_attention_layer, only: multihead_attention_layer_type, &
+       read_multihead_attention_layer
+  use athena__orthogonal_nop_block, only: orthogonal_nop_block_type
+  use athena__base_layer, only: base_layer_type
+  use athena__network, only: network_type
+  use athena__input_layer, only: input_layer_type
+  use athena__optimiser, only: sgd_optimiser_type
+  use athena__onnx, only: write_onnx
+  use athena__misc_types, only: ATHENA_ONNX_OK
   use athena__container_layer, only: &
        list_of_layer_types, allocate_list_of_layer_types
   use diffstruc, only: array_type, squared

@@ -1,8 +1,11 @@
 program test_model_file_size
   use coreutils, only: real32
-  use athena, only: &
-       network_type, input_layer_type, full_layer_type, base_optimiser_type, &
-       write_onnx, ATHENA_MODEL_OK, ATHENA_ONNX_OK
+  use athena__network, only: network_type
+  use athena__input_layer, only: input_layer_type
+  use athena__full_layer, only: full_layer_type
+  use athena__optimiser, only: base_optimiser_type
+  use athena__onnx, only: write_onnx
+  use athena__misc_types, only: ATHENA_MODEL_OK, ATHENA_ONNX_OK
   implicit none
 
   logical :: success

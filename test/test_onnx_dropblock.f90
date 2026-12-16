@@ -1,10 +1,14 @@
 program test_onnx_dropblock
   use coreutils, only: real32
-  use athena, only: &
-       network_type, input_layer_type, dropblock2d_layer_type, &
-       dropblock3d_layer_type, base_optimiser_type, write_onnx, &
-       read_onnx, array_type, base_layer_type, onnx_initialiser_type, &
-       ATHENA_ONNX_OK
+  use athena__network, only: network_type
+  use athena__input_layer, only: input_layer_type
+  use athena__dropblock2d_layer, only: dropblock2d_layer_type
+  use athena__dropblock3d_layer, only: dropblock3d_layer_type
+  use athena__optimiser, only: base_optimiser_type
+  use athena__onnx, only: write_onnx, read_onnx
+  use diffstruc, only: array_type
+  use athena__base_layer, only: base_layer_type
+  use athena__misc_types, only: onnx_initialiser_type, ATHENA_ONNX_OK
   use athena__onnx_creators, only: create_from_onnx_dropblock2d_layer
   implicit none
 
